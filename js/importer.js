@@ -59,8 +59,10 @@ export async function parseWorkbook(buf) {
       addName(cat);
       if (inc && out) flags.push('แถวนี้มีทั้งยอดรับและยอดจ่าย ระบบบันทึกเฉพาะยอดจ่าย');
       const amt = out || inc, ns = note ? noteSum(note) : null;
+      const fv = row.getCell(out ? 4 : 3).value, fx = fv && typeof fv === 'object' && typeof fv.formula === 'string' ? fv.formula.replace(/^=/, '') : '';
+      const parts = /^[\d.\s]+(\+[\d.\s]+)+$/.test(fx) ? fx.split('+').map(x => round2(parseFloat(x))).filter(x => x > 0) : [];
       if (ns !== null && Math.abs(ns - amt) >= 0.01) flags.push(`ยอด ${amt.toLocaleString()} แต่หมายเหตุรวมได้ ${ns.toLocaleString()} (ต่างกัน ${round2(Math.abs(ns - amt)).toLocaleString()} บาท)`);
-      rows.push({ id: `x${String(s.year).slice(2)}${p2(s.month + 1)}-${r}`, d: date, o: r, cat: known || cat, a: amt, t: out ? 'o' : 'i', n: note, r: flags.join(' · '), src: 'excel' });
+      rows.push({ id: `x${String(s.year).slice(2)}${p2(s.month + 1)}-${r}`, d: date, o: r, cat: known || cat, a: amt, p: parts, t: out ? 'o' : 'i', n: note, r: flags.join(' · '), src: 'excel' });
       running = round2(running + (out ? -out : inc));
     }
   }
@@ -79,7 +81,7 @@ export function applyImport(parsed) {
     idOf.set(nz(c.name), ex ? ex.id : putCat(c).id);
   }
   const fresh = !DB.tx.length;
-  const added = putManyTx(parsed.rows.map(r => ({ id: r.id, d: r.d, o: r.o, c: idOf.get(nz(r.cat)), a: r.a, t: r.t, n: r.n, r: r.r, src: 'excel' })));
+  const added = putManyTx(parsed.rows.map(r => ({ id: r.id, d: r.d, o: r.o, c: idOf.get(nz(r.cat)), a: r.a, t: r.t, n: r.n, r: r.r, src: 'excel', ...(r.p.length ? { p: r.p } : {}) })));
   if (fresh) setSettings({ opening: parsed.opening });
   return { added, skipped: parsed.rows.length - added };
 }

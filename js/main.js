@@ -4,7 +4,7 @@ import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessP
 import { GH } from './github.js';
 import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js';
 import { match } from './match.js';
-import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader } from './slip.js';
+import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus } from './slip.js';
 import { parseWorkbook, applyImport } from './importer.js';
 import { exportPdf, exportXlsx, printVoucher } from './voucher.js';
 import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell } from './views.js';
@@ -208,29 +208,101 @@ function attachTo(id) {
 }
 
 // ---------- slip batch ----------
-function redecide() {
-  const claimed = new Set();
+function redecide(except) {
+  const claimed = new Map(), claim = (id, amt) => { if (!claimed.has(id)) claimed.set(id, []); claimed.get(id).push(amt); };
   for (const s of S.slips) {
-    if (s.choice) { if (s.choice.kind === 'attach') claimed.add(s.choice.id); continue; }
-    s.dec = decide(s, claimed, S.slips); if (s.dec.kind === 'attach') claimed.add(s.dec.target.id);
+    if (s === except) continue;
+    if (s.choice) { if (s.choice.kind === 'attach') claim(s.choice.id, s.amount); continue; }
+    s.dec = decide(s, claimed, S.slips); if (s.dec.kind === 'attach') claim(s.dec.target.id, s.amount);
   }
+  return claimed;
 }
 async function handleSlipFiles(files) {
   files = [...files].filter(f => f.type.startsWith('image/')); if (!files.length) return;
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
-  S.page = 'slip'; S.busy = { done: 0, total: files.length, p: 0 }; render();
+  S.page = 'slip'; S.busy = { done: 0, total: files.length, p: 0 }; render(); let lastDraw = Date.now();
   for (const f of files) {
     try {
       const slip = await processFile(f, p => { S.busy.p = p; const bar = $('.prog i'); if (bar) bar.style.width = ((S.busy.done + p) / S.busy.total * 100).toFixed(0) + '%'; });
-      categorize(slip); S.slips.push(slip);
+      if (slip.notSlip) drop(slip, 'notslip');
+      else { categorize(slip); slip.fresh = true; S.slips.push(slip); if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
-    S.busy.done++; S.busy.p = 0; redecide(); render();
+    S.busy.done++; S.busy.p = 0; redecide();
+    if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { render(); lastDraw = Date.now(); } // big batches: redraw sparingly
   }
-  S.busy = null; redecide(); render(); stopReader();
+  S.busy = null; stopReader();
+  if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) return accountPicker();
+  sortByAccount(); redecide(); render();
 }
+// Keep only slips paid from the company's account. Slips from any other account are dropped on the spot:
+// their image is released and nothing about them is stored.
+function drop(s, why) { URL.revokeObjectURL(s.url); const d = S.dropped ||= { n: 0, notSlip: 0, other: {} }; d.n++; if (why === 'notslip') d.notSlip++; else d.other[s.acct || '?'] = (d.other[s.acct || '?'] || 0) + 1; }
+function sortByAccount() {
+  const acc = DB.settings.accounts; if (!acc.length) return;
+  S.slips = S.slips.filter(s => {
+    if (!s.fresh) return true; s.fresh = false;
+    const st = accountStatus(s, acc);
+    if (st === 'other') { drop(s, 'other'); return false; }
+    s.acctAsk = st === 'unsure'; return true;
+  });
+}
+function accountPicker() {
+  const groups = new Map();
+  for (const s of S.slips.filter(x => x.fresh)) { const k = s.acct || ''; if (!groups.has(k)) groups.set(k, { d: k, n: s.acctName, c: 0, url: s.url }); groups.get(k).c++; }
+  const list = [...groups.values()].filter(g => g.d).sort((a, b) => b.c - a.c), unread = groups.get('')?.c || 0;
+  openModal(`<h2>เลือกบัญชีของ 2NK</h2><div class="sub">สลิปชุดนี้มาจาก ${list.length} บัญชีผู้โอน เลือกบัญชีที่ใช้จ่ายสำหรับ 2NK ระบบจะจำไว้ ครั้งต่อไปจะคัดให้เอง สลิปจากบัญชีอื่นจะถูกทิ้ง ไม่บันทึกเข้าระบบ</div>
+   <div class="form">${list.map((g, i) => `<label class="cand"><input type="radio" name="acct" value="${esc(g.d)}" ${list.length === 1 && i === 0 ? 'checked' : ''}><img src="${g.url}" alt="" style="width:44px;height:60px;object-fit:cover;border-radius:6px;border:1px solid var(--line)"><div><b>บัญชีลงท้าย ${esc(g.d)}</b><div class="note">${esc(g.n || 'อ่านชื่อผู้โอนไม่ได้')} · ${g.c} ใบ</div></div></label>`).join('') || '<div class="alert warn">' + ic('warn') + '<div>อ่านเลขบัญชีผู้โอนจากสลิปชุดนี้ไม่ได้เลย</div></div>'}
+    <label class="cand"><input type="radio" name="acct" value=""><div><b>ยังไม่ตั้งตอนนี้</b><div class="note">เก็บทุกใบไว้ตรวจเอง ตั้งบัญชีทีหลังได้ในหน้าตั้งค่า</div></div></label></div>
+   ${unread ? `<div class="sub">มี ${unread} ใบที่อ่านเลขบัญชีไม่ได้ ระบบจะถามทีละใบก่อนบันทึก</div>` : ''}
+   <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-m="ok">ยืนยัน</button></div>`, {
+    noFocus: true, onClose() { S.slips.forEach(s => { s.fresh = false; }); redecide(); render(); },
+    acts: { ok() {
+      const el = $('input[name=acct]:checked', layer); if (!el) { $('#m-err').textContent = 'เลือกหนึ่งข้อ'; return; }
+      if (el.value) { const g = groups.get(el.value); setSettings({ accounts: [{ d: g.d, n: g.n || '' }] }); sortByAccount(); }
+      closeModal(); if (S.dropped?.n) toast(`คัดออก ${S.dropped.n} รูป ไม่ได้บันทึกเข้าระบบ`, 5000);
+    } },
+  });
+}
+function acctAskModal(slip, after) {
+  const a = DB.settings.accounts[0];
+  openModal(`<h2>${ic('warn')} ไม่แน่ใจบัญชีผู้โอน</h2><div class="alert warn">${ic('warn')}<div><b>${slip.acct ? 'เลขบัญชีในสลิปอ่านได้ ' + esc(slip.acct) + ' ใกล้เคียงกับบัญชี 2NK (' + esc(a.d) + ')' : 'อ่านเลขบัญชีผู้โอนจากสลิปนี้ไม่ได้'}</b><span class="sub">ดูรูปแล้วเลือกว่าสลิปนี้โอนจากบัญชี 2NK หรือไม่</span></div></div>
+   <img src="${slip.url}" alt="สลิป" style="max-height:46vh;object-fit:contain;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
+   <div class="row" style="justify-content:flex-end"><button class="btn" data-m="no">ไม่ใช่ ทิ้งใบนี้</button><button class="btn pri" data-m="yes">ใช่ บัญชี 2NK</button></div>`, {
+    noFocus: true, acts: {
+      zoom(el) { viewer([el.dataset.v]); },
+      yes() { slip.acctAsk = false; closeModal(); render(); after?.(); },
+      no() { drop(slip, 'other'); S.slips = S.slips.filter(x => x !== slip); closeModal(); redecide(); render(); after?.(); },
+    },
+  }, true);
+}
+function memoAskModal(slip, after) {
+  const sug = match(slip.memo, slip.amount, slip.type);
+  openModal(`<h2>${ic('warn')} ไม่แน่ใจโน้ตของสลิปนี้</h2><div class="alert warn">${ic('warn')}<div><b>${slip.memo ? 'ระบบไม่แน่ใจว่าโน้ตนี้ควรอยู่หมวดไหน' : 'อ่านโน้ตจากสลิปนี้ไม่ได้'}</b><span class="sub">ตรวจโน้ตและเลือกหมวดก่อนบันทึก ระบบจะจำไว้ใช้กับโน้ตแบบนี้ครั้งหน้า</span></div></div>
+   <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><img src="${slip.url}" alt="สลิป" style="width:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
+    <div class="form" style="flex:1"><div class="kv"><span>วันที่</span><b>${dL(slip.date)}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount || 0)}</b></div>
+     <label>โน้ต (แก้ได้ถ้าระบบอ่านผิด)<input class="field" id="k-memo" value="${esc(slip.memo)}"></label></div></div>
+   <div class="form" id="k-opts">${memoOpts(sug, slip.cat)}</div>
+   <label class="form" style="font-size:12px;color:var(--muted)">หรือเลือกหมวดอื่น<select class="field" id="k-cat"><option value="">เลือกหมวด</option>${catOptions('', slip.type)}</select></label>
+   <div class="err" id="m-err"></div><div class="row"><button class="btn" data-m="skip">ข้ามใบนี้ ไม่บันทึก</button><span style="flex:1"></span><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="ok">ยืนยัน</button></div>`, {
+    noFocus: true,
+    onInput(el) { if (el.id === 'k-memo') $('#k-opts').innerHTML = memoOpts(match(el.value, slip.amount, slip.type), ''); },
+    onChange(el) { if (el.id === 'k-cat' && el.value) $$('input[name=kc]', layer).forEach(r => { r.checked = false; }); else if (el.name === 'kc') $('#k-cat').value = ''; },
+    acts: {
+      zoom(el) { viewer([el.dataset.v]); },
+      skip() { slip.choice = { kind: 'skip' }; closeModal(); redecide(); render(); after?.(); },
+      ok() {
+        const c = $('#k-cat').value || $('input[name=kc]:checked', layer)?.value; if (!c) { $('#m-err').textContent = 'เลือกหมวดก่อนยืนยัน'; return; }
+        slip.memo = $('#k-memo').value.trim(); slip.cat = c; slip.catManual = true; slip.catOk = true; slip.catScore = 1;
+        closeModal(); redecide(); render(); after?.();
+      },
+    },
+  }, true);
+}
+const memoOpts = (sug, sel) => sug.map((r, i) => `<label class="cand"><input type="radio" name="kc" value="${r.c}" ${sel ? (sel === r.c ? 'checked' : '') : ''}><div><b>${esc(catName(r.c))}</b> ${confCell(r)}<div class="note">${esc(r.why)}</div></div></label>`).join('') || '<div class="sub">ไม่มีหมวดที่ใกล้เคียง เลือกหมวดจากรายการด้านล่าง</div>';
 function askModal(slip, after) {
-  const d = decide({ ...slip }, new Set(S.slips.filter(x => x !== slip && (x.choice?.kind === 'attach' || (!x.choice && x.dec?.kind === 'attach'))).map(x => x.choice?.id || x.dec.target.id)), S.slips);
+  const others = new Map(); for (const x of S.slips) { if (x === slip) continue; const id = x.choice?.kind === 'attach' ? x.choice.id : (!x.choice && x.dec?.kind === 'attach' ? x.dec.target.id : null); if (id) { if (!others.has(id)) others.set(id, []); others.get(id).push(x.amount); } }
+  const d = decide(slip, others, S.slips);
   const cands = d.cands || []; const cur = slip.choice || (d.kind === 'attach' ? { kind: 'attach', id: d.target.id } : d.twin ? { kind: 'skip' } : null);
   const opt = (val, body, on) => `<label class="cand"><input type="radio" name="ask" value="${val}" ${on ? 'checked' : ''}><div>${body}</div></label>`;
   openModal(`<h2>${ic('warn')} ตรวจสอบก่อนบันทึก</h2>
@@ -253,9 +325,13 @@ function askModal(slip, after) {
 }
 async function saveSlips() {
   redecide();
+  const acct = S.slips.find(s => s.acctAsk);
+  if (acct) return acctAskModal(acct, saveSlips);
   const ask = S.slips.find(s => !s.choice && s.dec.kind === 'ask');
   if (ask) return askModal(ask, saveSlips);
   const eff = s => s.choice?.kind || s.dec.kind;
+  const unsure = S.slips.find(s => eff(s) === 'new' && !s.catOk && s.amount > 0);
+  if (unsure) return memoAskModal(unsure, saveSlips);
   const bad = S.slips.find(s => eff(s) === 'new' && (!(s.amount > 0) || !s.cat || !s.date));
   if (bad) { toast('มีสลิปที่ยังไม่ครบ: กรอกยอดเงินและเลือกหมวดให้ครบก่อนบันทึก', 4500); const el = $(`[data-slip="${bad.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   let nNew = 0, nAtt = 0, nSkip = 0;
@@ -266,12 +342,11 @@ async function saveSlips() {
       const rec = { id: s.id, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: await addSlipBlob(s.id, s.blob, ym(s.date)) };
       if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); putTx({ id: t.id, s: [...(t.s || []), rec] }); nAtt++; }
       else {
-        const low = !s.catManual && (!s.res || s.catScore < 0.8);
-        putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: low ? 'ระบบไม่แน่ใจหมวด โปรดตรวจ' : '' });
+        putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' });
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
     }
-    S.slips = []; render(); flush();
+    S.slips = []; S.dropped = null; render(); flush();
     toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้าม ' + nSkip : ''}`, 5000);
   } catch (e) { fail(e); }
 }
@@ -384,7 +459,10 @@ const ACT = {
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
-  'slip-clear'() { S.slips = []; }, 'slip-save'() { saveSlips(); return false; },
+  'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; S.dropped = null; }, 'slip-save'() { saveSlips(); return false; },
+  'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
+  'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
+  'drop-ok'() { S.dropped = null; },
   newcyc() { newCycleModal(); return false; },
   vprint() { printVoucher(currentVoucher()); return false; },
   vpdf(el) { busyBtn(el, () => exportPdf(currentVoucher())); return false; }, vxlsx(el) { busyBtn(el, () => exportXlsx(currentVoucher())); return false; },
@@ -392,7 +470,8 @@ const ACT = {
   'set-save'() {
     const g = id => $('#' + id).value.trim(), op = parseAmount(g('s-opening'));
     setSettings({ company: g('s-company') || '2NK', dept: g('s-dept'), requester: g('s-requester'), reason: g('s-reason'), signers: [0, 1, 2].map(i => g('s-sign' + i)).filter(Boolean),
-      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening });
+      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening,
+      accounts: g('s-acct').replace(/\D/g, '') ? [{ d: g('s-acct').replace(/\D/g, ''), n: g('s-acctname') }] : [] });
     toast('บันทึกการตั้งค่าแล้ว');
   },
   'import-xlsx'() { const el = $('#pick-xlsx'); el.value = ''; el.click(); return false; },
@@ -445,7 +524,7 @@ document.addEventListener('change', e => {
     if (f === 'date') { s.date = t.value || s.date; s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); }
     else if (f === 'amount') { s.amount = parseAmount(t.value); if (s.amount > 0) s.problems = s.problems.filter(p => !p.includes('ยอดเงิน')); }
     else if (f === 'memo') s.memo = t.value.trim();
-    else if (f === 'cat') { s.cat = t.value; s.catManual = true; s.catScore = 1; }
+    else if (f === 'cat') { s.cat = t.value; s.catManual = !!t.value; s.catOk = !!t.value; s.catScore = 1; }
     if ((f === 'memo' || f === 'amount') && !s.catManual) categorize(s);
     if (f !== 'cat') delete s.choice;
     redecide(); render();

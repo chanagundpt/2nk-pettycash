@@ -70,7 +70,7 @@ const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y -
 export function parseSlipText(text) {
   text = String(text || '').replace(/\u0e4d\u0e32/g, '\u0e33'); // OCR often splits sara am into two marks
   const lines = String(text || '').split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const out = { amount: NaN, date: '', time: '', memo: '', ref: '' };
+  const out = { amount: NaN, date: '', time: '', memo: '', ref: '', acct: '', acctName: '' };
   // amount
   const cand = [];
   lines.forEach((l, i) => {
@@ -94,6 +94,18 @@ export function parseSlipText(text) {
       out.date = fixYear(m[3]) + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0');
     if (!out.time && (m = l.match(/(?:^|\D)([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*[0-5]\d)?(?!\d)/)) && !/\d\.\d{2}\s*(บาท|thb)/i.test(l) && /:|น\./.test(l)) out.time = m[1].padStart(2, '0') + ':' + m[2];
     if (!out.ref && (m = l.match(/(?:อ้างอิง|รายการ|ref)[^A-Za-z0-9]{0,12}([A-Za-z0-9]{10,})/i))) out.ref = m[1];
+  }
+  // sender account: the first masked account number on the slip (e.g. xxx-x-x1234-x); the receiver's comes second
+  const BANK = /^(ธ\.|ธนาคาร|bank|กสิกร|ไทยพาณิชย์|กรุงเทพ|กรุงไทย|กรุงศรี|ออมสิน|ทหารไทย|ttb|scb|kbank|พร้อมเพย์|promptpay)/i;
+  for (let i = 0; i < lines.length && !out.acct; i++) {
+    for (const m of lines[i].matchAll(/[xX×✕*•\d][xX×✕*•\d\-–]{6,20}/g)) {
+      const mask = (m[0].match(/[xX×✕*•]/g) || []).length, dig = m[0].replace(/\D/g, '');
+      if (mask < 3 || dig.length < 3 || dig.length > 7) continue;
+      out.acct = dig;
+      const before = lines[i].slice(0, m.index).replace(/^(จาก|from)\s*/i, '').trim();
+      const up = [before, lines[i - 1], lines[i - 2]].filter(x => x && x.length >= 3 && !BANK.test(x.trim()) && !/\d{2}[:.]\d{2}|สำเร็จ|successful/i.test(x));
+      out.acctName = (up[0] || '').replace(/^(จาก|from)\s*/i, '').trim(); break;
+    }
   }
   // memo
   const key = /(บันทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i;
@@ -119,22 +131,27 @@ export function findDuplicate(hash, ref) {
 export async function processFile(file, onProgress) {
   const buf = await file.arrayBuffer(); const hash = (await sha256Hex(buf)).slice(0, 24);
   const img = await loadImage(file); const canvas = draw(img, 1600); const blob = await toBlob(canvas);
-  const slip = { id: uid('s'), name: file.name, hash, blob, url: URL.createObjectURL(blob), ref: '', text: '', amount: NaN, date: '', time: '', memo: '', type: 'o', problems: [] };
-  slip.ref = qrRef(await readQr(canvas));
+  const slip = { id: uid('s'), name: file.name, hash, blob, url: URL.createObjectURL(blob), ref: '', text: '', amount: NaN, date: '', time: '', memo: '', acct: '', acctName: '', type: 'o', problems: [] };
+  const qr = await readQr(canvas); slip.ref = qrRef(qr);
   try { slip.text = await readSlipText(canvas, onProgress); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
-  catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); }
+  catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
+  // Is this picture a transfer slip at all? Count independent signs; a photo of something else has at most one.
+  const signs = (slip.amount > 0) + !!slip.acct + !!qr + !!slip.date + /สำเร็จ|โอนเงิน|จำนวน|ธรรมเนียม|อ้างอิง|transfer|successful|amount|fee/i.test(slip.text);
+  slip.notSlip = !slip.readFailed && signs <= 1;
   if (!(slip.amount > 0)) slip.problems.push('อ่านยอดเงินไม่ได้');
   if (!slip.date) { slip.date = today(); slip.dateGuess = true; slip.problems.push('อ่านวันที่ไม่ได้ ใช้วันนี้แทน'); }
   return slip;
 }
-const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref });
+const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, acctName: p.acctName });
 
 // ---------- decide: duplicate / attach to an existing entry / ask / new ----------
-const noteAmounts = n => [...String(n || '').matchAll(/=\s*([\d.,+\s]+)/g)].flatMap(m => m[1].split('+').map(x => parseFloat(x.replace(/[,\s]/g, '')))).filter(x => x > 0);
+const noteAmounts0 = n => [...String(n || '').matchAll(/=\s*([\d.,+\s]+)/g)].flatMap(m => m[1].split('+').map(x => parseFloat(x.replace(/[,\s]/g, '')))).filter(x => x > 0);
 const same = (a, b) => Math.abs(a - b) < 0.005;
+// partial amounts inside one entry: from the Excel formula (=110+985+110) when imported, else from the note (A=110, B=985)
+const partsOf = t => (t.p && t.p.length ? t.p : noteAmounts0(t.n));
 
-// slip: {amount,date,dateGuess,time,memo,ref,hash,type,cat}; claimed: Set of tx ids already taken by this batch
-export function decide(slip, claimed = new Set(), batch = []) {
+// slip: {amount,date,dateGuess,time,memo,ref,hash,type,cat}; claimed: Map txId -> [amounts] already taken by other slips of this batch
+export function decide(slip, claimed = new Map(), batch = []) {
   const { list, catById } = view();
   for (const t of list) for (const s of t.s || []) if ((s.h && s.h === slip.hash) || (slip.ref && s.ref === slip.ref)) return { kind: 'dup', target: t, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' };
   if (batch.some(b => b !== slip && b.done !== false && ((b.hash === slip.hash) || (slip.ref && b.ref === slip.ref)) && batch.indexOf(b) < batch.indexOf(slip))) return { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' };
@@ -142,28 +159,41 @@ export function decide(slip, claimed = new Set(), batch = []) {
   const at = slip.time ? slip.date + ' ' + slip.time : '';
   const cands = [];
   for (const t of list) {
-    if (t.t !== slip.type || claimed.has(t.id) || catById.get(t.c)?.type === 'wd' && slip.type === 'o') continue;
+    if (t.t !== slip.type || (catById.get(t.c)?.type === 'wd' && slip.type === 'o')) continue;
+    const taken = claimed.get(t.id) || [];
     const dd = Math.abs(dayDiff(t.d, slip.date)); if (dd > 3) continue;
     const slips = t.s || [];
     if (same(t.a, slip.amount)) {
+      if (taken.length) continue;
       if (!slips.length) cands.push({ t, dd, part: false });
       else if (at && slips.some(s => s.at === at && same(s.amt || t.a, slip.amount))) cands.push({ t, dd, part: false, twin: true });
-    } else if (t.a > slip.amount && noteAmounts(t.n).some(x => same(x, slip.amount)) && !slips.some(s => same(s.amt || 0, slip.amount))) cands.push({ t, dd, part: true });
+    } else if (t.a > slip.amount) { const need = partsOf(t).filter(x => same(x, slip.amount)).length, have = slips.filter(s => same(s.amt || 0, slip.amount)).length + taken.filter(x => same(x, slip.amount)).length; if (need > have) cands.push({ t, dd, part: true }); }
   }
   if (!cands.length) return { kind: 'new', why: '' };
   cands.sort((a, b) => a.dd - b.dd || (a.part - b.part));
   const twin = cands.find(c => c.twin);
   if (twin) return { kind: 'ask', cands, twin: true, why: 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ' };
-  const sameDay = cands.filter(c => c.dd === 0 && !c.part);
+  const dayAll = cands.filter(c => c.dd === 0), sameDay = dayAll.filter(c => !c.part);
   const conflict = c => slip.cat && slip.catScore >= 0.8 && c.t.c !== slip.cat;
-  if (!slip.dateGuess && sameDay.length === 1 && !conflict(sameDay[0])) return { kind: 'attach', target: sameDay[0].t, cands, why: 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว' };
-  const why = sameDay.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
+  if (!slip.dateGuess && sameDay.length === 1 && dayAll.length === 1 && !conflict(sameDay[0])) return { kind: 'attach', target: sameDay[0].t, cands, why: 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว' };
+  if (!slip.dateGuess && dayAll.length === 1 && dayAll[0].part && !conflict(dayAll[0])) return { kind: 'attach', target: dayAll[0].t, cands, part: true, why: 'ยอดและวันที่ตรงกับยอดย่อยของรายการที่บันทึกไว้แล้ว' };
+  const why = dayAll.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
     : sameDay.length === 1 ? 'ยอดและวันที่ตรงกัน แต่หมวดจากโน้ตไม่ตรงกับรายการเดิม'
       : cands[0].part ? 'ยอดนี้ตรงกับยอดย่อยในหมายเหตุของรายการเดิม' : slip.dateGuess ? 'ยอดตรงกับรายการเดิม แต่อ่านวันที่จากสลิปไม่ได้' : 'ยอดตรงกับรายการเดิม แต่วันที่ต่างกัน';
   return { kind: 'ask', cands, why };
 }
+// Which bank account paid? 'mine' = the company's account, 'other' = clearly another account (discard),
+// 'unsure' = could not read it or it is one digit off (ask the user), 'none' = no account configured yet.
+const editDist1 = (a, b) => { if (a === b) return false; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } } return true; };
+export function accountStatus(slip, accounts) {
+  if (!accounts || !accounts.length) return 'none';
+  if (!slip.acct) return 'unsure';
+  if (accounts.some(a => a.d === slip.acct)) return 'mine';
+  if (accounts.some(a => editDist1(a.d, slip.acct) || (a.d.length >= 4 && slip.acct.includes(a.d)) || (slip.acct.length >= 4 && a.d.includes(slip.acct)))) return 'unsure';
+  return 'other';
+}
 export function categorize(slip) {
   const r = match(slip.memo, slip.amount, slip.type)[0];
-  slip.res = r || null; slip.cat = r && r.s >= 0.5 ? r.c : ''; slip.catScore = r ? r.s : 0;
+  slip.res = r || null; slip.cat = r && r.s >= 0.5 ? r.c : ''; slip.catScore = r ? r.s : 0; slip.catOk = !!r && r.s >= 0.8; // below 0.8 the user is asked before saving
 }
 export async function stopReader() { if (worker) { try { await worker.terminate(); } catch { } worker = null; } }

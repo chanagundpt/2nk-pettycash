@@ -115,10 +115,13 @@ function vTx() {
 const txLine = t => `${dS(t.d)} · ${esc(catName(t.c))} · ${f2(t.a)}${t.n ? ' · ' + esc(t.n) : ''}`;
 export function slipStatus(s) {
   const k = s.choice?.kind || s.dec?.kind;
+  if (s.acctAsk && k !== 'skip' && k !== 'dup') return `<span class="chip warn">${ic('warn')}ไม่แน่ใจบัญชีผู้โอน</span><span class="note">${s.acct ? 'อ่านได้ ' + esc(s.acct) : 'อ่านเลขบัญชีไม่ได้'}</span><button class="btn sm" data-act="slip-acct" data-v="${s.id}">ตรวจสอบ</button>`;
   if (k === 'skip') return `<span class="chip mute">ข้ามใบนี้</span>`;
   if (k === 'dup') return `<span class="chip bad">สลิปซ้ำ ไม่บันทึก</span><span class="note">${esc(s.dec.why)}${s.dec.target ? ' (' + txLine(s.dec.target) + ')' : ''}</span>`;
-  if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); return `<span class="chip ok">${ic('check')}แนบกับรายการเดิม</span><span class="note">${t ? txLine(t) : ''}</span><button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>`; }
+  if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); return `<span class="chip ok">${ic('check')}แนบกับรายการเดิม${!s.choice && s.dec.part ? ' (ยอดย่อย)' : ''}</span><span class="note">${t ? txLine(t) : ''}</span><button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>`; }
   if (k === 'ask') return `<span class="chip warn">${ic('warn')}ต้องตรวจสอบ</span><span class="note">${esc(s.dec.why)}</span><button class="btn sm" data-act="slip-ask" data-v="${s.id}">ตรวจสอบ</button>`;
+  if (s.acctAsk) return `<span class="chip warn">${ic('warn')}ไม่แน่ใจบัญชีผู้โอน</span><span class="note">${s.acct ? 'อ่านได้ ' + esc(s.acct) : 'อ่านเลขบัญชีไม่ได้'}</span><button class="btn sm" data-act="slip-acct" data-v="${s.id}">ตรวจสอบ</button>`;
+  if (!s.catOk) return `<span class="chip warn">${ic('warn')}ไม่แน่ใจโน้ต</span><span class="note">${esc(s.res?.why || (s.memo ? 'ไม่มีคำที่ตรงกับหมวดใด' : 'อ่านโน้ตไม่ได้'))}</span><button class="btn sm" data-act="slip-memo" data-v="${s.id}">ตรวจสอบ</button>`;
   return `<span class="chip">รายการใหม่</span>${confCell(s.res)}<span class="note">${esc(s.res?.why || 'ไม่มีคำหรือยอดที่ตรงกับประวัติ')}</span>${s.choice ? `<button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>` : ''}`;
 }
 function slipRow(s) {
@@ -137,14 +140,17 @@ export function tryRes() {
   return '<table class="tbl"><tbody>' + res.map((r, i) => `<tr><td>${i === 0 ? '<b>' + esc(catName(r.c)) + '</b>' : esc(catName(r.c))}<div class="note">${esc(r.why)}</div></td><td style="width:1%">${confCell(r)}</td></tr>`).join('') + '</tbody></table>';
 }
 function vSlip() {
-  const n = S.slips.length, act = S.slips.filter(s => !['dup', 'skip'].includes(s.choice?.kind || s.dec?.kind)).length, ask = S.slips.filter(s => !s.choice && s.dec?.kind === 'ask').length;
+  const n = S.slips.length, act = S.slips.filter(s => !['dup', 'skip'].includes(s.choice?.kind || s.dec?.kind)).length;
+  const ask = S.slips.filter(s => s.acctAsk || (!s.choice && (s.dec?.kind === 'ask' || (s.dec?.kind === 'new' && !s.catOk)))).length, acc = DB.settings.accounts[0];
+  const dr = S.dropped, drTxt = dr ? [...Object.entries(dr.other).map(([a, c]) => (a === '?' ? 'อ่านบัญชีไม่ได้' : 'บัญชีลงท้าย ' + esc(a)) + ' ' + c + ' ใบ'), dr.notSlip ? 'ไม่ใช่สลิป ' + dr.notSlip + ' รูป' : ''].filter(Boolean).join(' · ') : '';
+  const dropped = dr?.n ? `<div class="alert info">${ic('info')}<div><b>คัดออก ${dr.n} รูป ไม่ได้บันทึกเข้าระบบ</b><span class="sub">${drTxt}</span></div><button class="btn sm" data-act="drop-ok">รับทราบ</button></div>` : '';
   const busy = S.busy ? `<div class="card"><b>กำลังอ่านสลิป ${S.busy.done + 1} จาก ${S.busy.total}</b><div class="sub">ครั้งแรกจะใช้เวลาโหลดตัวอ่านสักครู่</div><div class="prog" style="margin-top:10px"><i style="width:${((S.busy.done + S.busy.p) / S.busy.total * 100).toFixed(0)}%"></i></div></div>` : '';
   const out = n ? `<div class="card"><div class="head"><div><h2>ตรวจก่อนบันทึก ${n} ใบ</h2><div class="sub">แก้ยอด วันที่ โน้ต หรือหมวดได้ แตะรูปเพื่อขยาย${ask ? ` · <b style="color:var(--warn)">มี ${ask} ใบที่ต้องตรวจสอบ</b>` : ''}</div></div>
     <div class="row"><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button><button class="btn pri" data-act="slip-save" ${S.busy ? 'disabled' : ''}>${ic('check')}บันทึก ${act} ใบ</button></div></div>${S.slips.map(slipRow).join('')}</div>` : '';
   return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div>
-   ${busy}${out}
+   ${busy}${dropped}${out}
    <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกได้หลายรูปพร้อมกัน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
-     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
+     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้</li><li>ถ้าไม่แน่ใจโน้ตในสลิป ระบบจะถามก่อนบันทึก</li><li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
     <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
      <div class="row" style="margin:12px 0;flex-wrap:nowrap"><input class="field" id="memo" placeholder="เช่น bg ส่งของ" value="${esc(S.memo)}" style="flex:2"><input class="field num" id="amt" inputmode="decimal" placeholder="ยอดเงิน" value="${esc(S.amt)}" style="flex:1"></div><div id="tryres">${tryRes()}</div></div></div>`;
 }
@@ -207,6 +213,8 @@ function vSet() {
     <label>เหตุผล<input class="field" id="s-reason" value="${esc(s.reason)}"></label>
     <label>ช่องลงนาม (สูงสุด 3 ช่อง เว้นว่างเพื่อไม่แสดง)<div class="row" style="flex-wrap:nowrap">${[0, 1, 2].map(i => `<input class="field" id="s-sign${i}" value="${esc(s.signers[i] || '')}">`).join('')}</div></label>
     <div class="two"><label>ปุ่มลัดยอดเบิก (คั่นด้วยจุลภาค)<input class="field" id="s-quick" value="${s.quick.join(', ')}"></label><label>ยอดยกมาเริ่มต้นของระบบ<input class="field num" id="s-opening" inputmode="decimal" value="${s.opening}"></label></div>
+    <div class="two"><label>บัญชี 2NK สำหรับคัดสลิป (เลขที่มองเห็นในสลิป)<input class="field num" id="s-acct" inputmode="numeric" placeholder="เช่น 1234" value="${esc(s.accounts[0]?.d || '')}"></label><label>ชื่อผู้โอนของบัญชีนี้ (ไม่บังคับ)<input class="field" id="s-acctname" value="${esc(s.accounts[0]?.n || '')}"></label></div>
+    <div class="sub">สลิปที่โอนจากบัญชีอื่นจะถูกทิ้งตอนอัปโหลด เว้นว่างไว้ถ้าต้องการเก็บทุกใบ</div>
     <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="set-save" data-w>บันทึก</button></div></div>
    <div style="display:flex;flex-direction:column;gap:16px">
     <div class="card form"><h2>นำเข้าและสำรองข้อมูล</h2><div class="sub">นำเข้า Excel ซ้ำได้ ระบบข้ามแถวที่เคยนำเข้าแล้ว</div>

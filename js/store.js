@@ -10,7 +10,7 @@ import { round2, uid, nz, debounce, today } from './util.js';
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
   signers: ['ผู้ขอเบิก', 'ผู้ตรวจสอบ', 'ผู้อนุมัติ'], quick: [20000, 30000, 40000, 50000],
-  opening: 0, voucherGroup: false, u: 0,
+  opening: 0, voucherGroup: false, accounts: [], u: 0, // accounts: [{d: visible digits on the slip, n: sender name}]
 };
 export const DB = { settings: { ...DEFAULT_SETTINGS }, cats: [], tx: [], learned: {} };
 export const sync = { state: 'local', at: 0, msg: '', pending: 0 };

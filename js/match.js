@@ -5,6 +5,9 @@
 import { DB, view, revision } from './store.js';
 import { nz, fmt } from './util.js';
 
+// OCR often drops Thai tone marks, so matching ignores them (น้ำดื่ม = นำดืม)
+const mz = s => nz(s).replace(/[\u0e47-\u0e4e]/g, '');
+
 // Spelling variants that mean the same thing. If a category name or keyword contains one, the others match too.
 const SYN = [
   ['lalamove', 'ลาล่ามูฟ', 'ลาลามูฟ', 'ลาล่า'], ['watsons', 'watson', 'วัตสัน'], ['flash', 'แฟลช'], ['kerry', 'เคอรี่', 'เคอรี'],
@@ -15,7 +18,7 @@ const SYN = [
   ['food&drink', 'food', 'อาหาร', 'ข้าว', 'เครื่องดื่ม', 'น้ำดื่ม', 'กาแฟ', 'ขนม'], ['รายวัน', 'ค่าแรง', 'ค่าจ้าง', 'โอที'],
   ['ตีกลับ', 'ของตีกลับ', 'return'], ['คืนลูกค้า', 'คืนเงินลูกค้า', 'refund'], ['อุปกรณ์สำนักงาน', 'เครื่องเขียน', 'officemate'],
   ['พาเลท', 'pallet'], ['เงินทอน', 'ทอน'],
-].map(g => g.map(nz));
+].map(g => g.map(mz));
 
 const bigrams = s => { const o = []; for (let i = 0; i < s.length - 1; i++) o.push(s.slice(i, i + 2)); return o; };
 function dice(a, b) {
@@ -30,10 +33,10 @@ let built = null, builtRev = -1;
 function build() {
   if (built && builtRev === revision()) return built;
   const { cats, list } = view(); const alias = [];
-  const add = (c, raw, w, n) => { const key = nz(raw); if (key.length >= 2) alias.push({ c, raw, key, w, n }); };
+  const add = (c, raw, w, n) => { const key = mz(raw); if (key.length >= 2) alias.push({ c, raw, key, w, n }); };
   for (const c of cats) {
     add(c.id, c.name, 1); (c.kw || []).forEach(k => add(c.id, k, 1));
-    const keys = [c.name, ...(c.kw || [])].map(nz);
+    const keys = [c.name, ...(c.kw || [])].map(mz);
     for (const g of SYN) if (g.some(s => keys.some(k => k.includes(s) && s.length >= 3 || k === s))) g.forEach(s => add(c.id, s, 0.97));
   }
   // labels learned from notes like "The Mall=1700, Tsuruha=1600"
@@ -47,17 +50,17 @@ function build() {
       if (!lab.has(label)) lab.set(label, {}); lab.get(label)[t.c] = (lab.get(label)[t.c] || 0) + 1;
     }
   }
-  for (const [label, by] of lab) { const tot = Object.values(by).reduce((s, x) => s + x, 0); for (const c in by) add(c, label, 0.62 + 0.38 * by[c] / tot, by[c]); }
+  for (const [label, by] of lab) { const tot = Object.values(by).reduce((s, x) => s + x, 0); for (const c in by) add(c, label, (0.62 + 0.38 * by[c] / tot) * (by[c] >= 3 ? 1 : by[c] === 2 ? 0.93 : 0.86), by[c]); } // a label seen once is weak evidence
   built = { alias, amt, catType: new Map(cats.map(c => [c.id, c.type])) }; builtRev = revision();
   return built;
 }
 
 // -> [{c, s (0..1), why}] best first, max 3. type: 'o' (expense) | 'i' (income)
 export function match(memo, amount, type = 'o') {
-  const { alias, amt, catType } = build(); const raw = String(memo || '').toLowerCase(), t = nz(memo);
+  const { alias, amt, catType } = build(); const raw = String(memo || '').toLowerCase(), t = mz(memo);
   const ok = c => type === 'o' ? catType.get(c) === 'out' : catType.get(c) !== 'out';
   const sc = {}, why = {};
-  const learned = t && DB.learned[t];
+  const learned = t && DB.learned[nz(memo)];
   if (learned && catType.has(learned.c) && ok(learned.c)) { sc[learned.c] = 1; why[learned.c] = 'คุณเคยเลือกหมวดนี้ให้โน้ตนี้'; }
   if (t) for (const a of alias) {
     if (!ok(a.c)) continue; let s = 0, exact = false;
