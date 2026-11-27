@@ -1,0 +1,169 @@
+// Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
+// The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
+import { view } from './store.js';
+import { match } from './match.js';
+import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js';
+
+const V = 'vendor/';
+let worker = null;
+async function getWorker(onProgress) {
+  if (worker) return worker;
+  await loadScript(V + 'tesseract/tesseract.min.js');
+  const base = new URL(V + 'tesseract/', location.href).href;
+  worker = await window.Tesseract.createWorker(['tha', 'eng'], 1, {
+    workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true,
+    logger: m => { if (onProgress && m.status === 'recognizing text') onProgress(m.progress); },
+  });
+  return worker;
+}
+export async function readSlipText(canvas, onProgress) {
+  const w = await getWorker(onProgress);
+  const { data } = await w.recognize(canvas);
+  return data.text || '';
+}
+
+function draw(img, maxSide) {
+  const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height); return c;
+}
+const toBlob = (canvas, q = 0.82) => new Promise(r => canvas.toBlob(r, 'image/jpeg', q));
+async function loadImage(file) {
+  if (window.createImageBitmap) { try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { } }
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('เปิดรูปไม่ได้')); i.src = URL.createObjectURL(file); });
+}
+async function readQr(canvas) {
+  try {
+    await loadScript(V + 'jsQR.js');
+    const scan = (sx, sy, sw, sh, scale) => {
+      const c = document.createElement('canvas'); c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+      const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; x.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const r = window.jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height); return r && r.data;
+    };
+    const w = canvas.width, h = canvas.height;
+    return scan(0, 0, w, h, 1) || scan(0, h / 2, w, h / 2, 1.5) || scan(w / 2, h / 2, w / 2, h / 2, 2) || '';
+  } catch { return ''; }
+}
+// Thai bank slip "mini QR": TLV; tag 00 holds sub-tags, the longest is the transaction reference.
+function qrRef(data) {
+  if (!data) return '';
+  try {
+    const tlv = s => { const o = {}; for (let i = 0; i + 4 <= s.length;) { const t = s.substr(i, 2), l = +s.substr(i + 2, 2); o[t] = s.substr(i + 4, l); i += 4 + l; } return o; };
+    const sub = tlv(tlv(data)['00'] || ''); const ref = Object.values(sub).sort((a, b) => b.length - a.length)[0];
+    if (ref && ref.length >= 10) return ref;
+  } catch { }
+  return data.length <= 120 ? data : data.slice(0, 120);
+}
+
+// ---------- text -> fields ----------
+const MON = [...MS.map((m, i) => [nz(m), i]), ...MF.map((m, i) => [nz(m), i]),
+...['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].map((m, i) => [m, i])];
+function monthOf(word) {
+  const k = nz(word).replace(/[^a-zก-๙]/g, ''); if (k.length < 2) return -1;
+  for (const [m, i] of MON) if (k === m || (m.length >= 3 && k.startsWith(m)) ) return i;
+  // OCR often drops marks: compare consonant skeletons of Thai short names
+  const sk = s => s.replace(/[ะ-ฺเ-๎]/g, '');
+  for (let i = 0; i < 12; i++) if (sk(k) === sk(nz(MS[i])) && sk(k).length >= 2) return i;
+  return -1;
+}
+const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y - 543 : y < 1970 ? y + 2000 : y; };
+export function parseSlipText(text) {
+  text = String(text || '').replace(/\u0e4d\u0e32/g, '\u0e33'); // OCR often splits sara am into two marks
+  const lines = String(text || '').split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const out = { amount: NaN, date: '', time: '', memo: '', ref: '' };
+  // amount
+  const cand = [];
+  lines.forEach((l, i) => {
+    const s = l.replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s*\.\s*(\d{2})(?!\d)/g, '$1.$2');
+    for (const m of s.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)/g)) {
+      const v = parseFloat(m[0].replace(/,/g, '')); if (!(v > 0)) continue;
+      const ctx = (lines[i - 1] || '') + ' ' + l; let w = 0;
+      if (/จำนวน|amount|ยอด/i.test(ctx)) w += 3; if (/บาท|thb|baht/i.test(l)) w += 2;
+      if (/ธรรมเนียม|fee|คงเหลือ|balance/i.test(l)) w -= 5;
+      cand.push({ v, w });
+    }
+  });
+  cand.sort((a, b) => b.w - a.w || b.v - a.v); if (cand.length) out.amount = round2(cand[0].v);
+  // date + time
+  for (const l of lines) {
+    let m;
+    if (!out.date && (m = l.match(/(\d{1,2})\s*([A-Za-zก-๙.]{2,12})\s*(\d{4}|\d{2})(?!\d)/))) {
+      const mo = monthOf(m[2]); if (mo >= 0 && +m[1] >= 1 && +m[1] <= 31) out.date = fixYear(m[3]) + '-' + String(mo + 1).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0');
+    }
+    if (!out.date && (m = l.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4}|\d{2})(?!\d)/)) && +m[2] <= 12 && +m[1] <= 31)
+      out.date = fixYear(m[3]) + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0');
+    if (!out.time && (m = l.match(/(?:^|\D)([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*[0-5]\d)?(?!\d)/)) && !/\d\.\d{2}\s*(บาท|thb)/i.test(l) && /:|น\./.test(l)) out.time = m[1].padStart(2, '0') + ':' + m[2];
+    if (!out.ref && (m = l.match(/(?:อ้างอิง|รายการ|ref)[^A-Za-z0-9]{0,12}([A-Za-z0-9]{10,})/i))) out.ref = m[1];
+  }
+  // memo
+  const key = /(บันทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i;
+  for (let i = 0; i < lines.length && !out.memo; i++) {
+    const m = lines[i].match(key);
+    if (m) out.memo = (m[2] || '').trim() || (lines[i + 1] && !/สแกน|ตรวจสอบ|scan|verify/i.test(lines[i + 1]) ? lines[i + 1] : '');
+  }
+  return out;
+}
+
+// Shrink + fingerprint only (no text reading): used when a slip is attached straight to a known entry.
+export async function quickSlip(file) {
+  const buf = await file.arrayBuffer(); const hash = (await sha256Hex(buf)).slice(0, 24);
+  const canvas = draw(await loadImage(file), 1600);
+  return { id: uid('s'), hash, blob: await toBlob(canvas), ref: qrRef(await readQr(canvas)) };
+}
+export function findDuplicate(hash, ref) {
+  for (const t of view().list) for (const s of t.s || []) if ((s.h && s.h === hash) || (ref && s.ref === ref)) return t;
+  return null;
+}
+
+// ---------- one file -> slip draft ----------
+export async function processFile(file, onProgress) {
+  const buf = await file.arrayBuffer(); const hash = (await sha256Hex(buf)).slice(0, 24);
+  const img = await loadImage(file); const canvas = draw(img, 1600); const blob = await toBlob(canvas);
+  const slip = { id: uid('s'), name: file.name, hash, blob, url: URL.createObjectURL(blob), ref: '', text: '', amount: NaN, date: '', time: '', memo: '', type: 'o', problems: [] };
+  slip.ref = qrRef(await readQr(canvas));
+  try { slip.text = await readSlipText(canvas, onProgress); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
+  catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); }
+  if (!(slip.amount > 0)) slip.problems.push('อ่านยอดเงินไม่ได้');
+  if (!slip.date) { slip.date = today(); slip.dateGuess = true; slip.problems.push('อ่านวันที่ไม่ได้ ใช้วันนี้แทน'); }
+  return slip;
+}
+const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref });
+
+// ---------- decide: duplicate / attach to an existing entry / ask / new ----------
+const noteAmounts = n => [...String(n || '').matchAll(/=\s*([\d.,+\s]+)/g)].flatMap(m => m[1].split('+').map(x => parseFloat(x.replace(/[,\s]/g, '')))).filter(x => x > 0);
+const same = (a, b) => Math.abs(a - b) < 0.005;
+
+// slip: {amount,date,dateGuess,time,memo,ref,hash,type,cat}; claimed: Set of tx ids already taken by this batch
+export function decide(slip, claimed = new Set(), batch = []) {
+  const { list, catById } = view();
+  for (const t of list) for (const s of t.s || []) if ((s.h && s.h === slip.hash) || (slip.ref && s.ref === slip.ref)) return { kind: 'dup', target: t, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' };
+  if (batch.some(b => b !== slip && b.done !== false && ((b.hash === slip.hash) || (slip.ref && b.ref === slip.ref)) && batch.indexOf(b) < batch.indexOf(slip))) return { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' };
+  if (!(slip.amount > 0)) return { kind: 'new', why: '' };
+  const at = slip.time ? slip.date + ' ' + slip.time : '';
+  const cands = [];
+  for (const t of list) {
+    if (t.t !== slip.type || claimed.has(t.id) || catById.get(t.c)?.type === 'wd' && slip.type === 'o') continue;
+    const dd = Math.abs(dayDiff(t.d, slip.date)); if (dd > 3) continue;
+    const slips = t.s || [];
+    if (same(t.a, slip.amount)) {
+      if (!slips.length) cands.push({ t, dd, part: false });
+      else if (at && slips.some(s => s.at === at && same(s.amt || t.a, slip.amount))) cands.push({ t, dd, part: false, twin: true });
+    } else if (t.a > slip.amount && noteAmounts(t.n).some(x => same(x, slip.amount)) && !slips.some(s => same(s.amt || 0, slip.amount))) cands.push({ t, dd, part: true });
+  }
+  if (!cands.length) return { kind: 'new', why: '' };
+  cands.sort((a, b) => a.dd - b.dd || (a.part - b.part));
+  const twin = cands.find(c => c.twin);
+  if (twin) return { kind: 'ask', cands, twin: true, why: 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ' };
+  const sameDay = cands.filter(c => c.dd === 0 && !c.part);
+  const conflict = c => slip.cat && slip.catScore >= 0.8 && c.t.c !== slip.cat;
+  if (!slip.dateGuess && sameDay.length === 1 && !conflict(sameDay[0])) return { kind: 'attach', target: sameDay[0].t, cands, why: 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว' };
+  const why = sameDay.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
+    : sameDay.length === 1 ? 'ยอดและวันที่ตรงกัน แต่หมวดจากโน้ตไม่ตรงกับรายการเดิม'
+      : cands[0].part ? 'ยอดนี้ตรงกับยอดย่อยในหมายเหตุของรายการเดิม' : slip.dateGuess ? 'ยอดตรงกับรายการเดิม แต่อ่านวันที่จากสลิปไม่ได้' : 'ยอดตรงกับรายการเดิม แต่วันที่ต่างกัน';
+  return { kind: 'ask', cands, why };
+}
+export function categorize(slip) {
+  const r = match(slip.memo, slip.amount, slip.type)[0];
+  slip.res = r || null; slip.cat = r && r.s >= 0.5 ? r.c : ''; slip.catScore = r ? r.s : 0;
+}
+export async function stopReader() { if (worker) { try { await worker.terminate(); } catch { } worker = null; } }

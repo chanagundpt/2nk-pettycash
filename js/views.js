@@ -1,0 +1,239 @@
+// All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js';
+import { match, level } from './match.js';
+import { voucherModel, buildPages, voucherNo } from './voucher.js';
+import { esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js';
+
+const now = today();
+export const S = {
+  page: 'home', period: 'month', year: +now.slice(0, 4), month: +now.slice(5, 7) - 1,
+  f: { cat: '', q: '', type: '', review: false }, cyc: null, cycMore: false, vGroup: null,
+  slips: [], busy: null, memo: '', amt: '', session: null, authCfg: null, authNote: '',
+};
+
+const I = {
+  home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  slip: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', cycle: '<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5"/>',
+  doc: '<path d="M14 2H6a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7z"/><path d="M14 2v5h5M9 13h6M9 17h6"/>', tag: '<path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>', l: '<path d="M15 6l-6 6 6 6"/>', r: '<path d="M9 6l6 6-6 6"/>',
+  print: '<path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/>', up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  dl: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>', check: '<path d="M5 12l5 5 9-10"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2.2-1.3L14 3h-4l-.4 2.500a7 7 0 0 0-2.200 1.300l-2.300-1-2 3.400 2 1.500A7 7 0 0 0 5 12c0 .400 0 .900.100 1.300l-2 1.500 2 3.400 2.300-1a7 7 0 0 0 2.200 1.300L10 21h4l.400-2.500a7 7 0 0 0 2.200-1.300l2.300 1 2-3.400-2-1.500c.100-.400.100-.900.100-1.300z"/>',
+  out: '<path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>',
+};
+export const ic = n => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + I[n] + '</svg>';
+export const PAGES = [['home', 'ภาพรวม', 'home'], ['tx', 'รายการรับ-จ่าย', 'list'], ['slip', 'อัปโหลดสลิป', 'slip'], ['cyc', 'รอบเบิกเงินสดย่อย', 'cycle'], ['vou', 'ใบเบิกเงินสดย่อย', 'doc'], ['cat', 'หมวดหมู่และคำจับคู่', 'tag'], ['set', 'ตั้งค่า', 'gear']];
+
+const inMonth = t => t.d.startsWith(S.year + '-' + String(S.month + 1).padStart(2, '0'));
+const inYear = t => t.d.startsWith(S.year + '-');
+const label = () => S.period === 'year' ? 'ปี ' + be(S.year) : MF[S.month] + ' ' + be(S.year);
+const stepper = () => `<div class="stepper"><button data-act="prev" aria-label="ก่อนหน้า">${ic('l')}</button><b>${label()}</b><button data-act="next" aria-label="ถัดไป">${ic('r')}</button></div>`;
+export const catOptions = (sel, type) => view().cats.filter(c => !type || (type === 'o' ? c.type === 'out' : c.type !== 'out')).map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+export const confCell = r => {
+  if (!r) return '<span class="chip bad">ไม่พบหมวด เลือกเอง</span>';
+  const p = Math.round(r.s * 100), lv = level(r.s);
+  return `<span class="conf"><span class="m"><i style="width:${p}%;background:var(--${lv})"></i></span><span class="num">${p}%</span><span class="chip ${lv}">${lv === 'ok' ? 'มั่นใจ' : lv === 'warn' ? 'ควรตรวจ' : 'ไม่แน่ใจ'}</span></span>`;
+};
+
+// ---------- home ----------
+function onboarding() {
+  return `<div class="card"><h2>เริ่มต้นใช้งาน</h2><p class="sub">ยังไม่มีข้อมูลในระบบ เลือกวิธีเริ่มต้นได้ 2 แบบ</p>
+  <div class="row"><button class="btn pri" data-act="import-xlsx" data-w>${ic('up')}นำเข้าไฟล์ Excel ย้อนหลัง</button><button class="btn" data-go="set" data-w>เริ่มใหม่ ตั้งยอดยกมาเอง</button></div>
+  <p class="sub">ไฟล์ Excel ต้องมีแท็บชื่อแบบ “Nov_26(เงินออฟฟิส)” ระบบจะอ่านเฉพาะแท็บเหล่านี้ และใช้แท็บ List เป็นรายชื่อหมวด</p></div>`;
+}
+function vHome() {
+  const v = view(), yr = S.period === 'year';
+  const A = aggregate(yr ? inYear : inMonth);
+  const prevKey = S.month === 0 ? (S.year - 1) + '-12' : S.year + '-' + String(S.month).padStart(2, '0');
+  const P = yr ? null : aggregate(t => t.d.startsWith(prevKey));
+  const inRange = v.list.filter(yr ? inYear : inMonth), last = inRange[inRange.length - 1];
+  const cyN = v.cycles.filter(c => !c.pre && (yr ? c.start.startsWith(S.year + '-') : c.start.startsWith(S.year + '-' + String(S.month + 1).padStart(2, '0')))).length;
+  const real = v.cycles.filter(c => !c.pre), cur = real[real.length - 1], prev = real[real.length - 2];
+  const head = `<div class="head"><div><h1>ภาพรวม</h1><div class="sub">สวัสดี คุณ${esc(S.session?.name || '')} · ${dFull(today())}</div></div>
+   <div class="row"><div class="pills"><button data-act="period" data-v="month" aria-pressed="${!yr}">รายเดือน</button><button data-act="period" data-v="year" aria-pressed="${yr}">รายปี</button></div>${stepper()}</div></div>`;
+  if (isEmpty()) return head + onboarding();
+  const nRev = reviewCount();
+  const alert = nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '';
+  let hero = '';
+  if (cur) {
+    const avail = cur.open + cur.wd + cur.inc, pct = avail > 0 ? Math.min(100, cur.out / avail * 100) : 0;
+    const closed = real.filter(c => !c.live), avg = closed.length ? closed.reduce((s, c) => s + c.out, 0) / closed.length : 0;
+    hero = `<div class="card hero"><div><div class="eyebrow">รอบเบิกปัจจุบัน · รอบที่ ${cur.no} <span class="chip ok">กำลังใช้</span></div><div class="big num">${fmt(v.balance, 2)}</div>
+      <div class="sub">เงินสดย่อยคงเหลือ · เบิกล่าสุด ${fmt(cur.wd)} เมื่อ ${dL(cur.start)}</div>
+      <div style="margin:14px 0 6px" class="meter" role="img" aria-label="ใช้ไป ${pct.toFixed(0)}%"><i style="width:${pct}%"></i></div><div class="sub num">ใช้ไป ${fmt(cur.out)} จาก ${fmt(avail, 2)} (${pct.toFixed(0)}%) · ${cur.items.length} รายการ</div></div>
+     <div><div class="kv num"><span>ยอดยกมาจากรอบก่อน</span><b>${fmt(cur.open, 2)}</b><span>ยอดเบิกรอบนี้</span><b>${fmt(cur.wd, 2)}</b>${prev ? `<span>รอบก่อนหน้า (รอบที่ ${prev.no}) ใช้ไป</span><b>${fmt(prev.out, 2)}</b>` : ''}<span>เฉลี่ยใช้ต่อรอบ</span><b>${fmt(avg, 2)}</b></div>
+      <div class="row" style="margin-top:14px"><button class="btn pri sm" data-go="slip" data-w>${ic('up')}อัปโหลดสลิป</button><button class="btn sm" data-go="cyc">ดูรอบเบิก</button>${prev ? `<button class="btn sm" data-act="vopen" data-v="${prev.no}">ใบเบิกรอบที่ ${prev.no}</button>` : ''}</div></div></div>`;
+  } else hero = `<div class="card hero"><div><div class="eyebrow">เงินสดย่อยคงเหลือ</div><div class="big num">${fmt(v.balance, 2)}</div><div class="sub">ยังไม่มีรอบเบิก กด “เบิกรอบใหม่” เพื่อเริ่มรอบแรก</div></div><div><button class="btn pri" data-act="newcyc" data-w>${ic('plus')}เบิกรอบใหม่</button></div></div>`;
+  const dd = (c, p) => { if (yr) return 'ทั้งปี ' + be(S.year); if (!p) return 'ไม่มีข้อมูลเดือนก่อน'; const d = (c - p) / p * 100; return `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}%</span> จากเดือนก่อน`; };
+  const months = MS.map((_, i) => aggregate(t => t.d.startsWith(S.year + '-' + String(i + 1).padStart(2, '0'))));
+  const mx = Math.max(1, ...months.map(x => Math.max(x.wd + x.oi, x.out)));
+  const raw = mx / 4, pw = Math.pow(10, Math.floor(Math.log10(raw))), top = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 10].find(k => k * pw >= raw) * pw * 4;
+  const tick = f => { const n = top * f; return n >= 1000 ? (n / 1000) + 'k' : n; };
+  const cats = Object.keys(A.by).map(c => [c, A.by[c]]).sort((a, b) => b[1] - a[1]), show = cats.slice(0, 8), rest = cats.slice(8);
+  return head + alert + hero +
+    `<div class="grid g4">
+    <div class="card kpi"><div class="l"><i class="dot" style="background:var(--c-in)"></i>เงินรับเข้า · ${label()}</div><div class="v num">${fmt(A.wd + A.oi)}</div><div class="d">เบิก ${fmt(A.wd)} · อื่นๆ ${fmt(A.oi)}</div></div>
+    <div class="card kpi"><div class="l"><i class="dot" style="background:var(--c-out)"></i>จ่ายออก</div><div class="v num">${fmt(A.out)}</div><div class="d">${dd(A.out, P && P.out)}</div></div>
+    <div class="card kpi"><div class="l">คงเหลือสิ้นงวด</div><div class="v num">${last ? fmt(last._b) : '-'}</div><div class="d">รับ ลบ จ่าย ${fmt(A.wd + A.oi - A.out)}</div></div>
+    <div class="card kpi"><div class="l">จำนวนรอบเบิก</div><div class="v num">${cyN} รอบ</div><div class="d">${A.n.toLocaleString()} รายการ</div></div></div>
+   <div class="grid g21"><div class="card"><div class="head"><div><h2>รับเข้าและจ่ายออก รายเดือน ปี ${be(S.year)}</h2><div class="sub">แตะแท่งเพื่อดูเดือนนั้น</div></div><div class="legend"><span><i class="sq" style="background:var(--c-in)"></i>รับเข้า</span><span><i class="sq" style="background:var(--c-out)"></i>จ่ายออก</span></div></div>
+     <div class="bars"><div class="y">${[0, .25, .5, .75, 1].map(f => `<span style="bottom:${f * 100}%">${tick(f)}</span>`).join('')}</div>${[.25, .5, .75, 1].map(f => `<div class="gridl" style="bottom:${f * 100}%"></div>`).join('')}
+      ${months.map((x, i) => `<button class="col" data-act="msel" data-v="${i}" aria-pressed="${!yr && i === S.month}" aria-label="${MF[i]}" data-tip="${MF[i]} ${be(S.year)}\nรับเข้า ${fmt(x.wd + x.oi)}\nจ่ายออก ${fmt(x.out)}"><i style="height:${(x.wd + x.oi) / top * 100}%;background:var(--c-in)"></i><i style="height:${x.out / top * 100}%;background:var(--c-out)"></i></button>`).join('')}</div>
+     <div class="xl"><span></span>${MS.map((s, i) => `<span class="${!yr && i === S.month ? 'on' : ''}">${s}</span>`).join('')}</div></div>
+    <div class="card"><h2>ค่าใช้จ่ายตามหมวด</h2><div class="sub">${label()} · รวม ${fmt(A.out)}</div><div class="hb">
+     ${show.length ? show.map(x => `<div data-tip="${esc(catName(x[0]))}\n${fmt(x[1], 2)} (${(x[1] / A.out * 100).toFixed(1)}%)"><div class="t"><span>${esc(catName(x[0]))}</span><span class="num"><b>${fmt(x[1])}</b><em>${(x[1] / A.out * 100).toFixed(0)}%</em></span></div><div class="b"><i style="width:${x[1] / show[0][1] * 100}%"></i></div></div>`).join('') : '<div class="sub">ยังไม่มีรายจ่ายในช่วงนี้</div>'}
+     ${rest.length ? `<div class="sub">และอีก ${rest.length} หมวด รวม ${fmt(rest.reduce((s, x) => s + x[1], 0))}</div>` : ''}</div></div></div>
+   <div class="card"><div class="head"><h2>รายการล่าสุด</h2><button class="btn sm" data-go="tx">ดูทั้งหมด</button></div>${txTable(v.list.slice(-8).reverse())}</div>`;
+}
+
+// ---------- transactions ----------
+const slipBtn = t => (t.s || []).length
+  ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button>`
+  : `<button class="btn sm ghost" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`;
+function txTable(rows) {
+  let last = '';
+  return `<div class="scroll"><table class="tbl resp"><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th class="r">สลิป</th></tr></thead><tbody>
+  ${rows.map(t => `<tr class="click" data-act="edit" data-v="${t.id}"><td class="num" style="white-space:nowrap">${dS(t.d)}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
+    <td class="note">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td class="r">${slipBtn(t)}</td></tr>`).join('')}</tbody></table></div>
+  <div class="list">${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li" data-act="edit" data-v="${t.id}"><div><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
+}
+function vTx() {
+  const f = S.f, q = nz(f.q), v = view();
+  let rows = v.list.filter(t => (f.review ? t.r : inMonth(t)) && (!f.cat || t.c === f.cat) && (!f.type || t.t === f.type) && (!q || nz(catName(t.c) + t.n + t.a).includes(q)));
+  const tin = rows.reduce((s, t) => s + (t.t === 'i' ? t.a : 0), 0), tout = rows.reduce((s, t) => s + (t.t === 'o' ? t.a : 0), 0);
+  rows = rows.slice().reverse();
+  return `<div class="head"><div><h1>รายการรับ-จ่าย</h1><div class="sub">ทั้งหมด ${v.list.length.toLocaleString()} รายการ · แตะรายการเพื่อแก้ไข</div></div>
+   <div class="row"><button class="btn pri" data-act="manual" data-w>${ic('plus')}บันทึกรายการ</button>${f.review ? '' : stepper()}</div></div>
+  <div class="card"><div class="row" style="margin-bottom:12px"><input class="field" id="q" placeholder="ค้นหา หมวด โน้ต หรือยอดเงิน" value="${esc(f.q)}" style="flex:1 1 180px">
+   <select class="field" id="fcat" style="flex:0 1 190px"><option value="">ทุกหมวด</option>${catOptions(f.cat)}</select>
+   <div class="pills">${[['', 'ทั้งหมด'], ['i', 'รับ'], ['o', 'จ่าย']].map(o => `<button data-act="ftype" data-v="${o[0]}" aria-pressed="${f.type === o[0]}">${o[1]}</button>`).join('')}</div>
+   <button class="btn sm" data-act="freview" aria-pressed="${f.review}" style="${f.review ? 'background:var(--bad-soft);border-color:var(--bad);color:var(--bad)' : ''}">${ic('warn')}ต้องตรวจสอบ ${reviewCount()}</button></div>
+   <div class="row sub num" style="margin-bottom:6px"><span>${f.review ? 'ทุกเดือน · ' : ''}${rows.length} รายการ</span><span>รับเข้า <b class="in">${fmt(tin, 2)}</b></span><span>จ่ายออก <b style="color:var(--text)">${fmt(tout, 2)}</b></span></div>
+   ${rows.length ? txTable(rows) : '<div class="empty">ไม่พบรายการตามเงื่อนไขนี้</div>'}</div>`;
+}
+
+// ---------- slip upload ----------
+const txLine = t => `${dS(t.d)} · ${esc(catName(t.c))} · ${f2(t.a)}${t.n ? ' · ' + esc(t.n) : ''}`;
+export function slipStatus(s) {
+  const k = s.choice?.kind || s.dec?.kind;
+  if (k === 'skip') return `<span class="chip mute">ข้ามใบนี้</span>`;
+  if (k === 'dup') return `<span class="chip bad">สลิปซ้ำ ไม่บันทึก</span><span class="note">${esc(s.dec.why)}${s.dec.target ? ' (' + txLine(s.dec.target) + ')' : ''}</span>`;
+  if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); return `<span class="chip ok">${ic('check')}แนบกับรายการเดิม</span><span class="note">${t ? txLine(t) : ''}</span><button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>`; }
+  if (k === 'ask') return `<span class="chip warn">${ic('warn')}ต้องตรวจสอบ</span><span class="note">${esc(s.dec.why)}</span><button class="btn sm" data-act="slip-ask" data-v="${s.id}">ตรวจสอบ</button>`;
+  return `<span class="chip">รายการใหม่</span>${confCell(s.res)}<span class="note">${esc(s.res?.why || 'ไม่มีคำหรือยอดที่ตรงกับประวัติ')}</span>${s.choice ? `<button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>` : ''}`;
+}
+function slipRow(s) {
+  const k = s.choice?.kind || s.dec?.kind, off = k === 'dup' || k === 'skip', att = k === 'attach';
+  return `<div class="sr ${off ? 'dup' : ''}" data-slip="${s.id}"><img src="${s.url}" alt="สลิป" data-act="zoom" data-v="${s.url}">
+   <div><div class="f"><label>วันที่<input class="field" type="date" data-sf="date" value="${s.date}"></label><label>ยอดเงิน<input class="field num" inputmode="decimal" data-sf="amount" value="${s.amount > 0 ? s.amount : ''}" placeholder="0.00"></label>
+    <label>บันทึกช่วยจำ<input class="field" data-sf="memo" value="${esc(s.memo)}" placeholder="โน้ตในสลิป"></label>
+    <label>หมวด${att ? ' (ใช้ของรายการเดิม)' : ''}<select class="field" data-sf="cat" ${att || off ? 'disabled' : ''}><option value="">เลือกหมวด</option>${catOptions(s.cat, s.type)}</select></label></div>
+    ${s.problems.length ? `<div class="note" style="color:var(--warn);margin-top:6px">${esc(s.problems.join(' · '))}</div>` : ''}
+    <div class="act">${slipStatus(s)}<button class="btn link sm" style="margin-left:auto;color:var(--muted)" data-act="slip-del" data-v="${s.id}">${ic('x')}เอาออก</button></div></div></div>`;
+}
+export function tryRes() {
+  const res = S.memo || S.amt ? match(S.memo, S.amt) : [];
+  if (!S.memo && !S.amt) return '<div class="sub">พิมพ์โน้ตเพื่อดูว่าระบบจะจัดเข้าหมวดไหน</div>';
+  if (!res.length) return '<div class="sub">ยังไม่พบหมวดที่ใกล้เคียง รายการแบบนี้ระบบจะให้คุณเลือกหมวดเอง แล้วจำไว้ใช้ครั้งหน้า</div>';
+  return '<table class="tbl"><tbody>' + res.map((r, i) => `<tr><td>${i === 0 ? '<b>' + esc(catName(r.c)) + '</b>' : esc(catName(r.c))}<div class="note">${esc(r.why)}</div></td><td style="width:1%">${confCell(r)}</td></tr>`).join('') + '</tbody></table>';
+}
+function vSlip() {
+  const n = S.slips.length, act = S.slips.filter(s => !['dup', 'skip'].includes(s.choice?.kind || s.dec?.kind)).length, ask = S.slips.filter(s => !s.choice && s.dec?.kind === 'ask').length;
+  const busy = S.busy ? `<div class="card"><b>กำลังอ่านสลิป ${S.busy.done + 1} จาก ${S.busy.total}</b><div class="sub">ครั้งแรกจะใช้เวลาโหลดตัวอ่านสักครู่</div><div class="prog" style="margin-top:10px"><i style="width:${((S.busy.done + S.busy.p) / S.busy.total * 100).toFixed(0)}%"></i></div></div>` : '';
+  const out = n ? `<div class="card"><div class="head"><div><h2>ตรวจก่อนบันทึก ${n} ใบ</h2><div class="sub">แก้ยอด วันที่ โน้ต หรือหมวดได้ แตะรูปเพื่อขยาย${ask ? ` · <b style="color:var(--warn)">มี ${ask} ใบที่ต้องตรวจสอบ</b>` : ''}</div></div>
+    <div class="row"><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button><button class="btn pri" data-act="slip-save" ${S.busy ? 'disabled' : ''}>${ic('check')}บันทึก ${act} ใบ</button></div></div>${S.slips.map(slipRow).join('')}</div>` : '';
+  return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div>
+   ${busy}${out}
+   <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกได้หลายรูปพร้อมกัน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
+     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
+    <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
+     <div class="row" style="margin:12px 0;flex-wrap:nowrap"><input class="field" id="memo" placeholder="เช่น bg ส่งของ" value="${esc(S.memo)}" style="flex:2"><input class="field num" id="amt" inputmode="decimal" placeholder="ยอดเงิน" value="${esc(S.amt)}" style="flex:1"></div><div id="tryres">${tryRes()}</div></div></div>`;
+}
+
+// ---------- cycles ----------
+function vCyc() {
+  const v = view(), all = v.cycles.slice().reverse(), list = all.slice(0, S.cycMore ? 9999 : 14), real = v.cycles.filter(c => !c.pre);
+  const rowBtn = c => c.pre ? '' : `<button class="btn sm" data-act="vopen" data-v="${c.no}">${ic('doc')}${c.live ? 'ร่างใบเบิก' : 'ใบเบิก'}</button>`;
+  const nm = c => c.pre ? 'ก่อนรอบแรก' : c.no;
+  return `<div class="head"><div><h1>รอบเบิกเงินสดย่อย</h1><div class="sub">หนึ่งรอบเริ่มเมื่อเบิกเงิน และปิดเมื่อเบิกครั้งถัดไป · เบิกแล้ว ${real.length} รอบ รวม ${fmt(real.reduce((s, c) => s + c.wd, 0))}</div></div><button class="btn pri" data-act="newcyc" data-w>${ic('plus')}เบิกรอบใหม่</button></div>
+  <div class="card"><div class="steps"><div class="step"><b>เบิกเงิน</b><span>เปิดรอบใหม่ ยกยอดเหลือมาให้</span></div><div class="step"><b>ใช้จ่าย</b><span>อัปโหลดสลิปหรือกรอกเอง</span></div><div class="step"><b>ตรวจรายการ</b><span>แก้หมวดที่ระบบไม่แน่ใจ</span></div><div class="step"><b>ปิดรอบ</b><span>เบิกครั้งถัดไป รอบเดิมปิดเอง</span></div><div class="step"><b>ออกใบเบิก</b><span>พิมพ์ PDF หรือ Excel</span></div></div></div>
+  <div class="card"><h2>ทุกรอบ ล่าสุดอยู่บน</h2>${all.length ? `<div class="scroll" style="margin-top:8px"><table class="tbl resp"><thead><tr><th>รอบ</th><th>ช่วงวันที่</th><th class="r">ยกมา</th><th class="r">ยอดเบิก</th><th class="r">รับอื่นๆ</th><th class="r">ใช้ไป</th><th class="r">คงเหลือ</th><th>สถานะ</th><th></th></tr></thead><tbody>
+   ${list.map(c => `<tr><td class="num"><b>${nm(c)}</b></td><td style="white-space:nowrap">${dS(c.start)} ถึง ${dS(c.end)}</td><td class="r num note">${f2(c.open)}</td><td class="r num in">${c.wd ? f2(c.wd) : ''}</td><td class="r num">${c.inc ? f2(c.inc) : ''}</td><td class="r num out">${f2(c.out)}</td><td class="r num">${f2(c.close)}</td><td>${c.live ? '<span class="chip ok">กำลังใช้</span>' : '<span class="chip mute">ปิดแล้ว</span>'}</td><td class="r">${rowBtn(c)}</td></tr>`).join('')}</tbody></table></div>
+   <div class="list">${list.map(c => `<div class="li"><div><b>${c.pre ? nm(c) : 'รอบที่ ' + c.no}</b> ${c.live ? '<span class="chip ok">กำลังใช้</span>' : ''}<div class="note">${dS(c.start)} ถึง ${dS(c.end)} · เบิก ${fmt(c.wd)} · ${c.items.length} รายการ</div><div style="margin-top:6px">${rowBtn(c)}</div></div><div class="num" style="text-align:right"><b>-${f2(c.out)}</b><div class="note">เหลือ ${f2(c.close)}</div></div></div>`).join('')}</div>
+   ${S.cycMore || all.length <= 14 ? '' : `<div style="text-align:center;margin-top:10px"><button class="btn sm" data-act="cycmore">แสดงทั้ง ${all.length} รอบ</button></div>`}` : '<div class="empty">ยังไม่มีรอบเบิก</div>'}</div>`;
+}
+
+// ---------- voucher ----------
+export function currentVoucher() {
+  const real = view().cycles.filter(c => !c.pre); if (!real.length) return null;
+  const c = real.find(x => x.no === S.cyc) || real.filter(x => !x.live).pop() || real[real.length - 1];
+  S.cyc = c.no; return voucherModel(c, S.vGroup ?? DB.settings.voucherGroup);
+}
+function vVou() {
+  const real = view().cycles.filter(c => !c.pre), m = currentVoucher(), grp = S.vGroup ?? DB.settings.voucherGroup;
+  const head = `<div class="head"><div><h1>ใบเบิกเงินสดย่อย</h1><div class="sub">สร้างจากรายการในรอบโดยอัตโนมัติ</div></div>`;
+  if (!m) return head + '</div><div class="card"><div class="empty">ยังไม่มีรอบเบิก จึงยังไม่มีใบเบิก</div></div>';
+  return head + `<div class="row"><select class="field auto" id="vsel">${real.slice().reverse().map(c => `<option value="${c.no}"${c.no === S.cyc ? ' selected' : ''}>รอบที่ ${c.no} · ${dS(c.start)} ถึง ${dS(c.end)}${c.live ? ' (ยังไม่ปิด)' : ''}</option>`).join('')}</select>
+    <button class="btn" data-act="vprint">${ic('print')}พิมพ์</button><button class="btn" data-act="vpdf">${ic('dl')}PDF</button><button class="btn" data-act="vxlsx">${ic('dl')}Excel</button></div></div>
+   <div class="row"><label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="vgroup" ${grp ? 'checked' : ''}>รวมหมวดเดียวกันในวันเดียวกันเป็นบรรทัดเดียว</label>${m.cycle.live ? '<span class="chip warn">รอบนี้ยังไม่ปิด เป็นฉบับร่าง</span>' : ''}<span class="sub">${m.lines.length} บรรทัด · ${voucherNo(m.cycle)}</span></div>
+   <div class="vwrap"><div class="vzoom" id="vzoom">${buildPages(m)}</div></div>`;
+}
+
+// ---------- categories ----------
+function vCat() {
+  const v = view(), cnt = {}, tot = {}, learned = {};
+  for (const t of v.list) {
+    cnt[t.c] = (cnt[t.c] || 0) + 1; tot[t.c] = (tot[t.c] || 0) + t.a;
+    if (t.n) for (const p of t.n.split(/,\s*/)) { const l = (p.includes('=') ? p.split('=')[0] : p).trim(); if (l.length >= 2 && !/^[\d.,+\s]+$/.test(l)) { (learned[t.c] ||= {})[l] = (learned[t.c][l] || 0) + 1; } }
+  }
+  const groups = {}; v.cats.forEach(c => (groups[c.group || 'ทั่วไป'] ||= []).push(c));
+  const typeName = { out: 'รายจ่าย', in: 'รายรับ', wd: 'เบิกเงินสดย่อย' };
+  return `<div class="head"><div><h1>หมวดหมู่และคำจับคู่</h1><div class="sub">แตะหมวดเพื่อแก้ชื่อ กลุ่ม หรือคำจับคู่ คำจับคู่คือคำในโน้ตที่ทำให้ระบบจัดเข้าหมวดนั้น เช่น “bg” เข้าหมวด Blogger</div></div><button class="btn pri" data-act="cat-new" data-w>${ic('plus')}เพิ่มหมวด</button></div>
+  ${Object.keys(groups).length ? Object.keys(groups).map(g => `<div class="card"><h2>${esc(g)}</h2><div class="scroll" style="margin-top:6px"><table class="tbl"><thead><tr><th>หมวด</th><th>ประเภท</th><th class="r">รายการ</th><th class="r">ยอดรวม</th><th>คำจับคู่</th></tr></thead><tbody>
+   ${groups[g].map(c => { const lr = Object.entries(learned[c.id] || {}).sort((a, b) => b[1] - a[1]); return `<tr class="click" data-act="cat-edit" data-v="${c.id}"><td style="white-space:nowrap"><b>${esc(c.name)}</b></td><td class="note" style="white-space:nowrap">${typeName[c.type]}</td><td class="r num">${cnt[c.id] || 0}</td><td class="r num">${f2(tot[c.id] || 0)}</td>
+     <td><div class="kw">${(c.kw || []).map(k => `<span style="border-color:var(--pri);color:var(--pri-text)">${esc(k)}</span>`).join('')}${lr.slice(0, 7).map(k => `<span>${esc(k[0])}</span>`).join('')}${lr.length > 7 ? `<span>+${lr.length - 7} คำจากประวัติ</span>` : ''}${!(c.kw || []).length && !lr.length ? '<span style="opacity:.6">ใช้ชื่อหมวด</span>' : ''}</div></td></tr>`; }).join('')}</tbody></table></div></div>`).join('') : '<div class="card"><div class="empty">ยังไม่มีหมวด กด “เพิ่มหมวด” หรือนำเข้า Excel ในหน้าตั้งค่า</div></div>'}
+  <div class="sub">คำกรอบสีเขียวคือคำที่คุณกำหนดเอง คำสีเทาระบบเรียนรู้จากหมายเหตุของรายการที่ผ่านมา</div>`;
+}
+
+// ---------- settings ----------
+function vSet() {
+  const s = DB.settings, sess = S.session || {}, admin = sess.role === 'admin';
+  const syncTxt = { idle: 'ซิงก์แล้ว', saving: 'กำลังบันทึก…', offline: 'ออฟไลน์ จะส่งเมื่อกลับมาออนไลน์', error: 'ซิงก์ไม่สำเร็จ: ' + sync.msg, local: 'เก็บในเครื่องนี้เท่านั้น' }[sync.state];
+  const mode = document.documentElement.dataset.mode || 'auto';
+  return `<div class="head"><div><h1>ตั้งค่า</h1><div class="sub">ข้อมูลในใบเบิก ผู้ใช้ การนำเข้า และการสำรองข้อมูล</div></div></div>
+  <div class="grid g2">
+   <div class="card form"><h2>ข้อมูลในใบเบิก</h2>
+    <div class="two"><label>ชื่อบริษัท<input class="field" id="s-company" value="${esc(s.company)}"></label><label>แผนก<input class="field" id="s-dept" value="${esc(s.dept)}"></label></div>
+    <label>ชื่อผู้ขอเบิก<input class="field" id="s-requester" value="${esc(s.requester)}"></label>
+    <label>เหตุผล<input class="field" id="s-reason" value="${esc(s.reason)}"></label>
+    <label>ช่องลงนาม (สูงสุด 3 ช่อง เว้นว่างเพื่อไม่แสดง)<div class="row" style="flex-wrap:nowrap">${[0, 1, 2].map(i => `<input class="field" id="s-sign${i}" value="${esc(s.signers[i] || '')}">`).join('')}</div></label>
+    <div class="two"><label>ปุ่มลัดยอดเบิก (คั่นด้วยจุลภาค)<input class="field" id="s-quick" value="${s.quick.join(', ')}"></label><label>ยอดยกมาเริ่มต้นของระบบ<input class="field num" id="s-opening" inputmode="decimal" value="${s.opening}"></label></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="set-save" data-w>บันทึก</button></div></div>
+   <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="card form"><h2>นำเข้าและสำรองข้อมูล</h2><div class="sub">นำเข้า Excel ซ้ำได้ ระบบข้ามแถวที่เคยนำเข้าแล้ว</div>
+     <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
+    <div class="card form"><h2>ที่เก็บข้อมูล</h2>
+     <div class="kv"><span>แหล่งข้อมูล</span><b>${isRemote() ? 'GitHub · ' + esc(sess.owner + '/' + sess.repo) : 'เครื่องนี้เท่านั้น'}</b><span>สถานะ</span><b>${esc(syncTxt)}</b></div>
+     ${isRemote() ? `<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
+    <div class="card form"><h2>การแสดงผล</h2><div class="pills" style="align-self:flex-start">${[['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(o => `<button data-act="mode" data-v="${o[0]}" aria-pressed="${mode === o[0]}">${o[1]}</button>`).join('')}</div></div>
+   </div></div>
+  <div class="card form"><div class="head"><div><h2>ผู้ใช้</h2><div class="sub">เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน${admin ? '' : ' · เฉพาะผู้ดูแลจัดการผู้ใช้ได้'}</div></div><div class="row"><button class="btn sm" data-act="pw-change">เปลี่ยนรหัสผ่านของฉัน</button>${admin ? `<button class="btn pri sm" data-act="user-new">${ic('plus')}เพิ่มผู้ใช้</button>` : ''}</div></div>
+   ${S.authNote ? `<div class="alert warn">${ic('warn')}<div><b>รายชื่อผู้ใช้ยังไม่ถูกเผยแพร่</b><span class="sub">${esc(S.authNote)} เครื่องอื่นจะยังเข้าสู่ระบบไม่ได้จนกว่าจะแก้</span></div><button class="btn sm" data-act="auth-show">ดูไฟล์ auth.json</button></div>` : ''}
+   <div class="scroll"><table class="tbl"><thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th></th></tr></thead><tbody>
+   ${(S.authCfg?.users || []).map(u => `<tr><td><b>${esc(u.u)}</b>${u.u === sess.u ? ' <span class="chip">คุณ</span>' : ''}</td><td>${esc(u.n)}</td><td>${{ admin: 'ผู้ดูแล', editor: 'บันทึกได้', viewer: 'ดูอย่างเดียว' }[u.role] || u.role}</td><td class="r">${admin && u.u !== sess.u ? `<button class="btn sm" data-act="user-del" data-v="${esc(u.u)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+
+const VIEWS = { home: vHome, tx: vTx, slip: vSlip, cyc: vCyc, vou: vVou, cat: vCat, set: vSet };
+
+export function renderApp() {
+  const sess = S.session || {}, nRev = reviewCount();
+  const nav = PAGES.map(p => `<a data-go="${p[0]}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${ic(p[2])}<span>${p[1]}</span>${p[0] === 'tx' && nRev ? `<span class="badge">${nRev}</span>` : ''}</a>`);
+  const st = { idle: 'ซิงก์แล้ว', saving: 'กำลังบันทึก…', offline: 'ออฟไลน์', error: 'ซิงก์ไม่สำเร็จ', local: 'เก็บในเครื่องนี้' }[sync.state];
+  const tabs = [['home', 'ภาพรวม', 'home'], ['tx', 'รายการ', 'list'], ['slip', 'สลิป', 'up'], ['cyc', 'รอบเบิก', 'cycle'], ['vou', 'ใบเบิก', 'doc']];
+  return `<div class="app"><aside class="nav"><div class="brand"><div class="logo">${esc((DB.settings.company || '2NK').slice(0, 3))}</div><div class="brand-t"><b>${esc(DB.settings.company)} เงินสดย่อย</b><small>แผนก${esc(DB.settings.dept)}</small></div></div>
+    <button class="btn pri" data-act="manual" data-w>${ic('plus')}บันทึกรายการ</button>${nav.slice(0, 3).join('')}<div class="nav-h">เงินสดย่อย</div>${nav.slice(3, 5).join('')}<div class="nav-h">ระบบ</div>${nav.slice(5).join('')}
+    <div class="syncbox" data-tip="${esc(sync.msg || st)}"><i class="syncdot ${sync.state}"></i><span id="sync-txt">${st}</span></div>
+    <div class="who"><div class="ava">${esc((sess.name || '?').slice(0, 1))}</div><div><b>${esc(sess.name || '')}</b><br><small>${{ admin: 'ผู้ดูแล', editor: 'บันทึกได้', viewer: 'ดูอย่างเดียว' }[sess.role] || ''}</small></div><button data-act="logout" aria-label="ออกจากระบบ" data-tip="ออกจากระบบ">${ic('out')}</button></div></aside>
+   <div class="mhead"><div class="logo" style="width:30px;height:30px;font-size:11px">${esc((DB.settings.company || '2NK').slice(0, 3))}</div><b>${PAGES.find(p => p[0] === S.page)[1]}</b><i class="syncdot ${sync.state}"></i><button data-go="cat" aria-label="หมวดหมู่">${ic('tag')}</button><button data-go="set" aria-label="ตั้งค่า">${ic('gear')}</button><button data-act="logout" aria-label="ออกจากระบบ">${ic('out')}</button></div>
+   <main class="main" id="main"><div class="page">${VIEWS[S.page]()}</div></main>
+   <nav class="tabs">${tabs.map(p => `<a data-go="${p[0]}" class="${p[0] === 'slip' ? 'fab' : ''}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${p[0] === 'slip' ? '<span>' + ic(p[2]) + '</span>' : ic(p[2])}${p[1]}</a>`).join('')}</nav></div>`;
+}
