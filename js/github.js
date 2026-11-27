@@ -2,6 +2,7 @@
 import { b64ToUtf8, utf8ToB64, bytesToB64, b64ToBytes } from './util.js';
 
 export class Conflict extends Error { }
+export class RateLimit extends Error { constructor(wait) { super('GitHub จำกัดความเร็วชั่วคราว'); this.wait = wait; } }
 export class GH {
   constructor(token, api = 'https://api.github.com') { this.token = token; this.api = api; }
   async req(method, path, body, accept) {
@@ -46,6 +47,10 @@ export class GH {
   async put(owner, repo, path, b64, sha, message) {
     const r = await this.req('PUT', `/repos/${owner}/${repo}/contents/${encodeURI(path)}`, { message, content: b64, ...(sha ? { sha } : {}) });
     if (r.status === 409 || r.status === 422) throw new Conflict('ไฟล์ถูกแก้จากเครื่องอื่น');
+    if (r.status === 429 || (r.status === 403 && (r.headers.get('retry-after') || r.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(await r.clone().text())))) {
+      const reset = +r.headers.get('x-ratelimit-reset') || 0, ra = +r.headers.get('retry-after') || 0;
+      throw new RateLimit(Math.min(3600, Math.max(60, ra, reset ? reset - Date.now() / 1000 : 0)));
+    }
     if (!r.ok) throw new Error('บันทึกไฟล์ไม่สำเร็จ ' + r.status);
     return (await r.json()).content.sha;
   }

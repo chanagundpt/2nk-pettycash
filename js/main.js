@@ -4,10 +4,10 @@ import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessP
 import { GH } from './github.js';
 import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js';
 import { match } from './match.js';
-import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus } from './slip.js';
+import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js';
 import { parseWorkbook, applyImport } from './importer.js';
 import { exportPdf, exportXlsx, printVoucher } from './voucher.js';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell } from './views.js';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js';
 
 const root = $('#root'), layer = $('#layer');
 
@@ -49,7 +49,13 @@ function render() {
   root.innerHTML = renderApp(); lastPage = S.page; pendingRender = false;
   if (sc) $('#main').scrollTop = sc;
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.pos, keep.pos); } catch { } } }
-  if (S.page === 'vou') fitVoucher();
+  drawPop();
+}
+function drawPop() {
+  let el = $('#vpop');
+  if (!S.vpop || !currentVoucher()) { el?.remove(); S.vpop = false; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'vpop'; el.className = 'vpop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'ใบเบิกเงินสดย่อย'); document.body.appendChild(el); }
+  const sc = $('.vscroll', el)?.scrollTop || 0; el.innerHTML = voucherPop(); fitVoucher(); if (sc) $('.vscroll', el).scrollTop = sc;
 }
 function fitVoucher() {
   const z = $('#vzoom'); if (!z) return; const wrap = z.parentElement, cs = getComputedStyle(wrap), pad = parseFloat(cs.paddingLeft);
@@ -57,7 +63,7 @@ function fitVoucher() {
   z.style.width = '794px'; z.style.transform = `scale(${k})`; z.style.marginLeft = Math.max(0, (avail - 794 * k) / 2) + 'px';
   wrap.style.height = (z.offsetHeight * k + pad * 2) + 'px';
 }
-window.addEventListener('resize', () => { if (S.page === 'vou') fitVoucher(); });
+window.addEventListener('resize', () => { if (S.vpop) fitVoucher(); });
 function storeChanged() {
   const a = document.activeElement;
   if (a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { // don't wipe what the user is typing
@@ -226,7 +232,7 @@ async function handleSlipFiles(files) {
     try {
       const slip = await processFile(f, p => { S.busy.p = p; const bar = $('.prog i'); if (bar) bar.style.width = ((S.busy.done + p) / S.busy.total * 100).toFixed(0) + '%'; });
       if (slip.notSlip) drop(slip, 'notslip');
-      else { categorize(slip); slip.fresh = true; S.slips.push(slip); if (DB.settings.accounts.length) sortByAccount(); }
+      else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
     S.busy.done++; S.busy.p = 0; redecide();
     if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { render(); lastDraw = Date.now(); } // big batches: redraw sparingly
@@ -309,7 +315,7 @@ function askModal(slip, after) {
    <div class="alert warn">${ic('warn')}<div><b>สลิปนี้อาจเป็นรายการที่บันทึกไว้แล้ว</b><span class="sub">${esc(d.why || slip.dec?.why || '')}</span></div></div>
    <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><img src="${slip.url}" alt="สลิป" style="width:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
     <div class="kv" style="flex:1"><span>วันที่ในสลิป</span><b>${dL(slip.date)}${slip.time ? ' ' + slip.time : ''}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount)}</b><span>โน้ต</span><b>${esc(slip.memo || '-')}</b></div></div>
-   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.part ? '<span class="chip warn">ตรงกับยอดย่อย</span>' : c.dd === 0 ? '<span class="chip ok">วันเดียวกัน</span>' : `<span class="chip warn">ต่างกัน ${c.dd} วัน</span>`}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
+   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.loose ? '<span class="chip mute">วันเดียวกัน ยอดไม่ตรง</span>' : c.sub ? '<span class="chip warn">รวมอยู่ในยอดนี้ได้</span>' : c.part ? '<span class="chip warn">ตรงกับยอดย่อย</span>' : c.dd === 0 ? '<span class="chip ok">วันเดียวกัน</span>' : `<span class="chip warn">ต่างกัน ${c.dd} วัน</span>`}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
     ${opt('new', '<b>เป็นคนละรายการ บันทึกเป็นรายการใหม่</b>', cur?.kind === 'new')}${opt('skip', '<b>ข้ามสลิปใบนี้ ไม่บันทึก</b>', cur?.kind === 'skip')}</div>
    <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="confirm">ยืนยัน</button></div>`, {
     noFocus: true,
@@ -334,19 +340,20 @@ async function saveSlips() {
   if (unsure) return memoAskModal(unsure, saveSlips);
   const bad = S.slips.find(s => eff(s) === 'new' && (!(s.amount > 0) || !s.cat || !s.date));
   if (bad) { toast('มีสลิปที่ยังไม่ครบ: กรอกยอดเงินและเลือกหมวดให้ครบก่อนบันทึก', 4500); const el = $(`[data-slip="${bad.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  let nNew = 0, nAtt = 0, nSkip = 0;
+  let nNew = 0, nAtt = 0, nSkip = 0; const paths = new Map(); // one stored image per slip, even when it is split into several entries
   try {
     for (const s of S.slips) {
       const k = eff(s);
       if (k === 'dup' || k === 'skip') { nSkip++; continue; }
-      const rec = { id: s.id, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: await addSlipBlob(s.id, s.blob, ym(s.date)) };
+      if (!paths.has(s.imgId)) paths.set(s.imgId, await addSlipBlob(s.imgId, s.blob, ym(s.date)));
+      const rec = { id: s.imgId, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: paths.get(s.imgId) };
       if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); putTx({ id: t.id, s: [...(t.s || []), rec] }); nAtt++; }
       else {
         putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' });
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
     }
-    S.slips = []; S.dropped = null; render(); flush();
+    S.slips = []; S.dropped = null; S.slipShow = 30; render(); flush();
     toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้าม ' + nSkip : ''}`, 5000);
   } catch (e) { fail(e); }
 }
@@ -363,7 +370,7 @@ function newCycleModal() {
       save() {
         const a = parseAmount($('#n-amt').value), d = $('#n-date').value; if (!(a > 0) || !d) { $('#m-err').textContent = 'กรอกวันที่และยอดเบิกให้ถูกต้อง'; return; }
         let wd = view().cats.find(c => c.type === 'wd'); if (!wd) wd = putCat({ name: 'เบิกเงินสดย่อย', type: 'wd', group: 'รายรับ' });
-        putTx({ d, a, c: wd.id, t: 'i', n: '', src: 'manual' }); closeModal(); S.page = 'cyc'; render(); toast('เปิดรอบใหม่แล้ว'); flush();
+        putTx({ d, a, c: wd.id, t: 'i', n: '', src: 'manual' }); closeModal(); S.page = 'cyc'; render(); toast('เปิดรอบใหม่แล้ว ใบเบิกของรอบก่อนพร้อมแล้ว'); flush();
       },
     },
   });
@@ -446,13 +453,14 @@ function pwModal() {
 }
 
 // ---------- actions ----------
-const stepMonth = n => { if (S.period === 'year' && S.page === 'home') { S.year += n; return; } let m = S.month + n; if (m < 0) { m = 11; S.year--; } if (m > 11) { m = 0; S.year++; } S.month = m; };
+const stepMonth = n => { S.txShow = 300; if (S.period === 'year') { S.year += n; return; } let m = S.month + n; if (m < 0) { m = 11; S.year--; } if (m > 11) { m = 0; S.year++; } S.month = m; };
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
-  period(el) { S.period = el.dataset.v; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
+  period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
   review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true }; },
   ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; }, cycmore() { S.cycMore = true; },
-  vopen(el) { S.cyc = +el.dataset.v; S.page = 'vou'; },
+  vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
+  vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
   slipview(el) { showSlips(el.dataset.v); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
   zoom(el) { viewer([el.dataset.v]); return false; },
@@ -462,7 +470,7 @@ const ACT = {
   'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; S.dropped = null; }, 'slip-save'() { saveSlips(); return false; },
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
-  'drop-ok'() { S.dropped = null; },
+  'drop-ok'() { S.dropped = null; }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; },
   newcyc() { newCycleModal(); return false; },
   vprint() { printVoucher(currentVoucher()); return false; },
   vpdf(el) { busyBtn(el, () => exportPdf(currentVoucher())); return false; }, vxlsx(el) { busyBtn(el, () => exportXlsx(currentVoucher())); return false; },
@@ -470,7 +478,7 @@ const ACT = {
   'set-save'() {
     const g = id => $('#' + id).value.trim(), op = parseAmount(g('s-opening'));
     setSettings({ company: g('s-company') || '2NK', dept: g('s-dept'), requester: g('s-requester'), reason: g('s-reason'), signers: [0, 1, 2].map(i => g('s-sign' + i)).filter(Boolean),
-      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening,
+      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening, bulkCat: $('#s-bulk').value,
       accounts: g('s-acct').replace(/\D/g, '') ? [{ d: g('s-acct').replace(/\D/g, ''), n: g('s-acctname') }] : [] });
     toast('บันทึกการตั้งค่าแล้ว');
   },
@@ -500,7 +508,7 @@ document.addEventListener('click', e => {
   try { if (fn(act) !== false) render(); } catch (err) { fail(err); }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { const v = $('.viewer'); if (v) v.remove(); else if (M) closeModal(); }
+  if (e.key === 'Escape') { const v = $('.viewer'); if (v) v.remove(); else if (M) closeModal(); else if (S.vpop) { S.vpop = false; render(); } }
   if (e.key === 'Enter' && e.target.id === 'drop') ACT['pick-slips']();
 });
 document.addEventListener('input', e => {
@@ -517,7 +525,7 @@ document.addEventListener('change', e => {
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
   if (M && layer.contains(t)) return M.onChange?.(t);
   if (t.id === 'fcat') { S.f.cat = t.value; render(); }
-  else if (t.id === 'vsel') { S.cyc = +t.value; render(); }
+  else if (t.id === 'r-from' || t.id === 'r-to') { const v = t.value; if (v) { if (t.id === 'r-from') { S.from = v; if (S.to < v) S.to = v; } else { S.to = v; if (S.from > v) S.from = v; } render(); } }
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
     const s = S.slips.find(x => x.id === t.closest('[data-slip]').dataset.slip); if (!s) return; const f = t.dataset.sf;
@@ -534,6 +542,8 @@ document.addEventListener('change', e => {
 document.addEventListener('dragover', e => { if (S.session && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); $('#drop')?.classList.add('over'); } });
 document.addEventListener('dragleave', () => $('#drop')?.classList.remove('over'));
 document.addEventListener('drop', e => { if (!S.session || !e.dataTransfer?.files?.length) return; e.preventDefault(); $('#drop')?.classList.remove('over'); const fs = [...e.dataTransfer.files]; if (fs.length === 1 && /\.xlsx$/i.test(fs[0].name)) importXlsx(fs[0]); else handleSlipFiles(fs); });
+// no pinch-zoom of the app itself (iOS ignores the viewport flag, so block the gesture too)
+['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 // tooltips
 const tip = $('#tip');
 document.addEventListener('pointermove', e => {

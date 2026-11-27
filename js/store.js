@@ -3,14 +3,14 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbClear } from './idb.js';
-import { GH, Conflict } from './github.js';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js';
+import { GH, Conflict, RateLimit } from './github.js';
 import { round2, uid, nz, debounce, today } from './util.js';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
   signers: ['ผู้ขอเบิก', 'ผู้ตรวจสอบ', 'ผู้อนุมัติ'], quick: [20000, 30000, 40000, 50000],
-  opening: 0, voucherGroup: false, accounts: [], u: 0, // accounts: [{d: visible digits on the slip, n: sender name}]
+  opening: 0, voucherGroup: false, accounts: [], bulkCat: '', u: 0, // accounts: [{d: visible digits on the slip, n: sender name}]
 };
 export const DB = { settings: { ...DEFAULT_SETTINGS }, cats: [], tx: [], learned: {} };
 export const sync = { state: 'local', at: 0, msg: '', pending: 0 };
@@ -94,16 +94,10 @@ export function flush() {
   if (!gh) return Promise.resolve();
   return queue(async () => {
     if (!dirty.size && !pendingSlips.length) return;
+    if (Date.now() < holdUntil) { setSync('saving', 'GitHub จำกัดความเร็ว จะส่งรูปสลิปต่อเองอัตโนมัติ'); return; }
     setSync('saving');
     try {
-      while (pendingSlips.length) {
-        const s = pendingSlips[0], blob = await idbGet('slips', s.id);
-        if (blob) {
-          try { await gh.putBytes(conn.owner, conn.repo, s.path, await blob.arrayBuffer(), null, 'slip ' + s.id); }
-          catch (e) { if (!(e instanceof Conflict)) throw e; } // already uploaded
-        }
-        pendingSlips.shift(); saveCache();
-      }
+      // 1) the entries themselves first: small, and what every device needs
       for (const path of [...dirty.keys()]) {
         for (let attempt = 0; ; attempt++) {
           const ver = dirty.get(path);
@@ -118,11 +112,27 @@ export function flush() {
           }
         }
       }
-      saveCache(); setSync(dirty.size ? 'saving' : 'idle');
-      if (dirty.size) flushSoon();
-    } catch (e) { setSync(navigator.onLine === false ? 'offline' : 'error', e.message); retryLater(); }
+      // 2) slip images: any number can queue up; send a few per turn so saving and syncing are never blocked
+      for (let k = 0; k < 4 && pendingSlips.length; k++) {
+        const s = pendingSlips[0], blob = await idbGet('slips', s.id);
+        if (blob) {
+          try { await gh.putBytes(conn.owner, conn.repo, s.path, await blob.arrayBuffer(), null, 'slip ' + s.id); }
+          catch (e) { if (!(e instanceof Conflict)) throw e; } // already uploaded
+          idbDel('slips', s.id).catch(() => { }); // uploaded: free this device's storage, it is fetched again on demand
+        }
+        pendingSlips.shift(); saveCache();
+        if (pendingSlips.length > 20) await new Promise(r => setTimeout(r, 800)); // stay under GitHub's write pace
+      }
+      saveCache(); const more = dirty.size || pendingSlips.length;
+      setSync(more ? 'saving' : 'idle', pendingSlips.length ? `กำลังส่งรูปสลิป เหลือ ${pendingSlips.length} รูป` : '');
+      if (more) setTimeout(() => flush(), 50);
+    } catch (e) {
+      if (e instanceof RateLimit) { holdUntil = Date.now() + e.wait * 1000; setSync('saving', `GitHub จำกัดความเร็ว จะส่งต่อเองในอีกประมาณ ${Math.ceil(e.wait / 60)} นาที (เหลือ ${pendingSlips.length} รูป)`); clearTimeout(retryT); retryT = setTimeout(() => flush(), e.wait * 1000 + 500); }
+      else { setSync(navigator.onLine === false ? 'offline' : 'error', e.message); retryLater(); }
+    }
   });
 }
+let holdUntil = 0;
 const flushSoon = debounce(() => flush(), 1200);
 let retryT; const retryLater = () => { clearTimeout(retryT); retryT = setTimeout(() => flush(), 20000); };
 if (typeof window !== 'undefined') {
@@ -188,7 +198,7 @@ export async function slipUrl(slip) {
   let blob = await idbGet('slips', slip.id);
   if (!blob && gh && slip.p) {
     const bytes = await gh.getBytes(conn.owner, conn.repo, slip.p);
-    if (bytes) { blob = new Blob([bytes], { type: 'image/jpeg' }); idbSet('slips', slip.id, blob).catch(() => { }); }
+    if (bytes) blob = new Blob([bytes], { type: 'image/jpeg' }); // kept in memory for this visit only
   }
   if (!blob) throw new Error('ยังโหลดรูปสลิปไม่ได้ (อาจยังอัปโหลดจากอีกเครื่องไม่เสร็จ)');
   const u = URL.createObjectURL(blob); urls.set(slip.id, u); return u;
