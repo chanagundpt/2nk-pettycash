@@ -43,9 +43,10 @@ export async function parseWorkbook(buf) {
     else if (Math.abs(running - k4) > 0.01) notes.push(`ยอดตั้งต้นแท็บ ${s.ws.name} (${k4.toLocaleString()}) ไม่ต่อกับยอดคงเหลือเดือนก่อน (${running.toLocaleString()})`);
     const ym = s.year + '-' + p2(s.month + 1); let lastDate = ym + '-01';
     for (let r = 4; r <= s.ws.rowCount; r++) {
-      const row = s.ws.getRow(r); const d = val(row.getCell(1)), cat = String(val(row.getCell(2)) ?? '').trim();
+      const row = s.ws.getRow(r); let d = val(row.getCell(1)); const cat = String(val(row.getCell(2)) ?? '').trim();
       const inc = num(val(row.getCell(3))), out = num(val(row.getCell(4))); const note = String(val(row.getCell(5)) ?? '').trim();
       if (!cat || (!inc && !out)) continue;
+      if (d instanceof Date && d < new Date(Date.UTC(1900, 2, 1))) d = new Date(d.getTime() + 864e5); // Excel counts a 29 Feb 1900 that never existed
       const flags = [];
       let date = d instanceof Date ? d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()) : '';
       if (!date.startsWith(ym)) {
