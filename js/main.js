@@ -1,17 +1,17 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128c';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128c';
-import { GH } from './github.js?v=1128c';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128c';
-import { match } from './match.js?v=1128c';
-import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js?v=1128c';
-import { parseWorkbook, applyImport } from './importer.js?v=1128c';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128c';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js?v=1128c';
+import { BUILD, $, $$, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128d';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128d';
+import { GH } from './github.js?v=1128d';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128d';
+import { match } from './match.js?v=1128d';
+import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js?v=1128d';
+import { parseWorkbook, applyImport } from './importer.js?v=1128d';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128d';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js?v=1128d';
 
-import * as storeMod from './store.js?v=1128c';
-import * as viewsMod from './views.js?v=1128c';
-import * as slipMod from './slip.js?v=1128c';
+import * as storeMod from './store.js?v=1128d';
+import * as viewsMod from './views.js?v=1128d';
+import * as slipMod from './slip.js?v=1128d';
 
 const root = $('#root'), layer = $('#layer');
 
@@ -136,7 +136,7 @@ async function start(sess) {
   const last = view().last; const t = today();
   S.year = +t.slice(0, 4); S.month = +t.slice(5, 7) - 1;
   if (last && last.d < t.slice(0, 7)) { S.year = +last.d.slice(0, 4); S.month = +last.d.slice(5, 7) - 1; }
-  onChange(storeChanged); render();
+  onChange(storeChanged); storeMod.onRemoteChange(() => toast('อัปเดตข้อมูลล่าสุดจากหน้าจออื่นแล้ว', 2500)); render();
 }
 async function boot() {
   applyMode();

@@ -1,14 +1,14 @@
 // Thin GitHub REST client used as the data store: JSON files and slip images live in a private repo.
-import { b64ToUtf8, utf8ToB64, bytesToB64, b64ToBytes } from './util.js?v=1128c';
+import { b64ToUtf8, utf8ToB64, bytesToB64, b64ToBytes } from './util.js?v=1128d';
 
 export class Conflict extends Error { }
 export class RateLimit extends Error { constructor(wait) { super('GitHub จำกัดความเร็วชั่วคราว'); this.wait = wait; } }
 export class GH {
   constructor(token, api = 'https://api.github.com') { this.token = token; this.api = api; }
-  async req(method, path, body, accept) {
+  async req(method, path, body, accept, extra) {
     const r = await fetch(this.api + path, {
       method, cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + this.token, Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: 'Bearer ' + this.token, Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(extra || {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     return r;
@@ -21,8 +21,11 @@ export class GH {
     return r.json();
   }
   // -> [{name, sha, size}] ([] when the folder or the repo is still empty)
-  async list(owner, repo, dir) {
-    const r = await this.req('GET', `/repos/${owner}/${repo}/contents/${dir}`);
+  // tag = {etag}: pass the same object each time; returns null when nothing changed since the last call (a free request)
+  async list(owner, repo, dir, tag) {
+    const r = await this.req('GET', `/repos/${owner}/${repo}/contents/${dir}`, null, null, tag && tag.etag ? { 'If-None-Match': tag.etag } : null);
+    if (r.status === 304) return null;
+    if (tag) tag.etag = r.headers.get('etag') || '';
     if (r.status === 404) return [];
     if (!r.ok) throw new Error('อ่านรายการไฟล์ไม่สำเร็จ ' + r.status);
     const j = await r.json(); return Array.isArray(j) ? j.map(f => ({ name: f.name, sha: f.sha, size: f.size })) : [];

@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1128c';
-import { GH, Conflict, RateLimit } from './github.js?v=1128c';
-import { round2, uid, nz, debounce, today } from './util.js?v=1128c';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1128d';
+import { GH, Conflict, RateLimit } from './github.js?v=1128d';
+import { round2, uid, nz, debounce, today } from './util.js?v=1128d';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -34,8 +34,12 @@ export async function initStore(connection) {
   bump(false);
   sync.state = gh ? 'idle' : 'local';
   if (gh) { await pull(); flushSoon(); }
+  started = true;
 }
-const saveCache = debounce(() => idbSet('kv', 'state', { DB, shas, dirty: [...dirty], pendingSlips }).catch(() => { }), 300);
+let started = false;
+let bc = null; const tellTabs = () => { try { bc?.postMessage(1); } catch { } };
+const saveCache = debounce(() => idbSet('kv', 'state', { DB, shas, dirty: [...dirty], pendingSlips }).then(() => { if (!gh && localDirty) { localDirty = false; tellTabs(); } }).catch(() => { }), 300);
+let localDirty = false;
 function bump(save = true) { rev++; cache = null; if (save) saveCache(); emit(); }
 export const isEmpty = () => !DB.tx.length && !DB.cats.length;
 export const isRemote = () => !!gh;
@@ -70,13 +74,16 @@ const mark = path => { dirty.set(path, (dirty.get(path) || 0) + 1); };
 // ---------- sync (serialised through one queue) ----------
 let chain = Promise.resolve();
 const queue = fn => (chain = chain.then(fn, fn));
-const setSync = (state, msg = '') => { sync.state = state; sync.msg = msg; sync.pending = dirty.size + pendingSlips.length; if (state === 'idle') sync.at = Date.now(); emit(); };
+const setSync = (state, msg = '') => { const p = dirty.size + pendingSlips.length, same = sync.state === state && sync.msg === msg && sync.pending === p; sync.state = state; sync.msg = msg; sync.pending = p; if (state === 'idle') sync.at = Date.now(); if (!same) emit(); };
+const listTag = { etag: '' }; const remoteSubs = new Set();
+export const onRemoteChange = fn => remoteSubs.add(fn); // another device or tab changed the data
 
 export function pull() {
   if (!gh) return Promise.resolve();
   return queue(async () => {
     try {
-      const files = await gh.list(conn.owner, conn.repo, 'data');
+      const files = await gh.list(conn.owner, conn.repo, 'data', listTag);
+      if (files === null) { if (sync.state === 'error' || sync.state === 'offline') setSync(dirty.size || pendingSlips.length ? 'saving' : 'idle'); return; } // nothing new
       let changed = false;
       for (const f of files) {
         const path = 'data/' + f.name;
@@ -85,7 +92,7 @@ export function pull() {
         if (!got) continue;
         changed = mergeIn(path, JSON.parse(got.text)) || changed; shas[path] = got.sha;
       }
-      if (changed) bump(); else saveCache();
+      if (changed) { bump(); if (started) remoteSubs.forEach(fn => fn()); } else saveCache();
       setSync(dirty.size || pendingSlips.length ? 'saving' : 'idle');
     } catch (e) { setSync(navigator.onLine === false ? 'offline' : 'error', e.message); }
   });
@@ -104,7 +111,7 @@ export function flush() {
           try {
             shas[path] = await gh.putText(conn.owner, conn.repo, path, serialize(path), shas[path], 'update ' + path.replace('data/', ''));
             if (dirty.get(path) === ver) dirty.delete(path);
-            break;
+            tellTabs(); break;
           } catch (e) {
             if (!(e instanceof Conflict) || attempt >= 4) throw e;
             const got = await gh.getText(conn.owner, conn.repo, path);
@@ -138,10 +145,22 @@ let retryT; const retryLater = () => { clearTimeout(retryT); retryT = setTimeout
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { pull(); flush(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
-  setInterval(() => { if (!document.hidden) pull(); }, 90000);
+  // Other open screens follow along: every 15 s ask GitHub whether anything changed (an unchanged answer costs nothing),
+  // and tabs on this same device tell each other immediately.
+  setInterval(() => { if (!document.hidden) pull(); }, 15000);
+  window.addEventListener('focus', () => pull());
+  try {
+    bc = new BroadcastChannel('pc2nk');
+    bc.onmessage = async () => {
+      if (gh) return pull();
+      const st = await idbGet('kv', 'state').catch(() => null); if (!st) return; // same-device storage mode: reload what the other tab saved
+      DB.settings = { ...DEFAULT_SETTINGS, ...st.DB.settings }; DB.cats = st.DB.cats || []; DB.tx = st.DB.tx || []; DB.learned = st.DB.learned || {};
+      bump(false); remoteSubs.forEach(fn => fn());
+    };
+  } catch { }
   window.addEventListener('beforeunload', e => { if (gh && (dirty.size || pendingSlips.length)) { e.preventDefault(); e.returnValue = ''; } });
 }
-function changed(paths) { paths.forEach(mark); bump(); if (gh) { setSync('saving'); flushSoon(); } }
+function changed(paths) { paths.forEach(mark); localDirty = true; bump(); if (gh) { setSync('saving'); flushSoon(); } }
 
 // ---------- mutations ----------
 const guard = () => { if (perm.readOnly) throw new Error('บัญชีนี้ดูได้อย่างเดียว'); };

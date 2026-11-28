@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1128c';
-import { match } from './match.js?v=1128c';
-import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js?v=1128c';
+import { DB, view, revision } from './store.js?v=1128d';
+import { match } from './match.js?v=1128d';
+import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js?v=1128d';
 
 const V = 'vendor/';
 let worker = null;
