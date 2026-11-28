@@ -1,24 +1,40 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1128d';
-import { match } from './match.js?v=1128d';
-import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js?v=1128d';
+import { DB, view, revision } from './store.js?v=1128e';
+import { match } from './match.js?v=1128e';
+import { loadScript, sha256Hex, round2, today, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1128e';
 
 const V = 'vendor/';
-let worker = null;
-async function getWorker(onProgress) {
-  if (worker) return worker;
+// A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
+const POOL = [], waiters = []; let stopT;
+const poolMax = () => { const mobile = /iPhone|iPad|Android/i.test(navigator.userAgent || ''), cores = navigator.hardwareConcurrency || 2; return mobile ? 2 : Math.min(4, Math.max(1, Math.floor(cores / 2))); };
+export const readerCount = poolMax;
+async function makeReader(h) {
   await loadScript(V + 'tesseract/tesseract.min.js');
   const base = new URL(V + 'tesseract/', location.href).href;
-  worker = await window.Tesseract.createWorker(['tha', 'eng'], 1, {
+  h.w = await window.Tesseract.createWorker(['tha', 'eng'], 1, {
     workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true,
-    logger: m => { if (onProgress && m.status === 'recognizing text') onProgress(m.progress); },
+    logger: m => { if (h.onProgress && m.status === 'recognizing text') h.onProgress(m.progress); },
   });
-  return worker;
 }
-export async function readSlipText(canvas, onProgress) {
-  const w = await getWorker(onProgress);
-  const { data } = await w.recognize(canvas);
+async function acquire() {
+  clearTimeout(stopT);
+  const idle = POOL.find(x => !x.busy); if (idle) { idle.busy = true; return idle; }
+  if (POOL.length < poolMax()) {
+    const h = { busy: true, w: null, onProgress: null }; POOL.push(h);
+    try { await makeReader(h); return h; }
+    catch (e) { POOL.splice(POOL.indexOf(h), 1); if (!POOL.length) throw e; } // an extra reader is optional; the first one is not
+  }
+  return new Promise(res => waiters.push(res));
+}
+function release(h) {
+  h.onProgress = null; const next = waiters.shift();
+  if (next) return next(h);
+  h.busy = false; if (POOL.every(x => !x.busy)) { clearTimeout(stopT); stopT = setTimeout(stopReader, 90000); } // keep warm for the next batch
+}
+export async function stopReader() { clearTimeout(stopT); if (POOL.some(x => x.busy)) return; for (const h of POOL.splice(0)) { try { await h.w?.terminate(); } catch { } } }
+export async function readSlipText(canvas, onProgress, h) {
+  h.onProgress = onProgress; const { data } = await h.w.recognize(canvas);
   return data.text || '';
 }
 
@@ -79,8 +95,8 @@ function acctTokens(lines) {
 }
 // Second, focused look at the account lines only: the upper part of the slip, enlarged, high contrast, and the reader
 // restricted to the characters an account number can contain. Used whenever the first read does not show the company account.
-async function readAccountsAgain(canvas, variant = 0) {
-  const w = await getWorker(), sx = 0, sy = Math.round(canvas.height * 0.05), sw = Math.round(canvas.width * 0.74), sh = Math.round(canvas.height * 0.62);
+async function readAccountsAgain(canvas, variant = 0, h) {
+  const w = h.w, sx = 0, sy = Math.round(canvas.height * 0.05), sw = Math.round(canvas.width * 0.74), sh = Math.round(canvas.height * 0.62);
   const k = Math.min(variant ? 3 : 2.2, (variant ? 2800 : 2200) / sw), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
   const im = x.getImageData(0, 0, c.width, c.height), p = im.data, n = p.length / 4;
@@ -158,10 +174,17 @@ export async function quickSlip(file) {
   const canvas = draw(await loadImage(file), 1600);
   return { id: uid('s'), hash, blob: await toBlob(draw(canvas, 1100), 0.6), ref: qrRef(await readQr(canvas)) };
 }
-export function findDuplicate(hash, ref) {
-  for (const t of view().list) for (const s of t.s || []) if ((s.h && s.h === hash) || (ref && s.ref === ref)) return t;
-  return null;
+
+// Lookups rebuilt once per data revision: slips by fingerprint, entries by date.
+let ixRev = -1, IX = null;
+function index() {
+  if (ixRev === revision() && IX) return IX;
+  const byHash = new Map(), byRef = new Map(), byDate = new Map(), push = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+  for (const t of view().list) { push(byDate, t.d, t); for (const s of t.s || []) { if (s.h) push(byHash, s.h, { rec: s, tx: t }); if (s.ref) push(byRef, s.ref, { rec: s, tx: t }); } }
+  ixRev = revision(); return (IX = { byHash, byRef, byDate });
 }
+const priorRecs = (hash, ref) => { const I = index(); return I.byHash.get(hash) || (ref && I.byRef.get(ref)) || null; };
+export function findDuplicate(hash, ref) { const r = priorRecs(hash, ref); return r ? r[0].tx : null; }
 
 // ---------- one file -> slip draft ----------
 export async function processFile(file, onProgress, accounts = []) {
@@ -169,24 +192,30 @@ export async function processFile(file, onProgress, accounts = []) {
   const img = await loadImage(file); const canvas = draw(img, 1600);
   const blob = await toBlob(draw(img, 1100), 0.6); // stored copy: small but still easy to read
   const slip = { id: uid('s'), name: file.name, hash, blob, url: URL.createObjectURL(blob), ref: '', text: '', amount: NaN, date: '', time: '', memo: '', acct: '', acctName: '', type: 'o', problems: [] };
+  slip.imgId = slip.id; // several entries can share one slip image (see splitSlip)
   const qr = await readQr(canvas); slip.ref = qrRef(qr);
-  try { slip.text = await readSlipText(canvas, onProgress); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
-  catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
-  // Account check, second opinion: unless the first read already shows the company account as sender, look again.
-  if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
-    const again = async v => { const t = await readAccountsAgain(canvas, v); return { t, a: acctTokens(t.split(/\n+/)).map(x => x.d) }; };
-    try {
-      const r2 = await again(0); slip.text2 = r2.t; slip.accts2 = r2.a;
-      // Third opinion when the second read found nothing or disagrees with the first.
-      if (accountStatus(slip, accounts) === 'unsure' || globalThis.__allReads) { const r3 = await again(1); slip.text3 = r3.t; slip.accts3 = r3.a; }
-    } catch { if (!slip.accts2) slip.accts2 = null; }
-  }
+  // Already in the books (every part of it)? Then there is nothing to read: skip the slow text reading entirely.
+  const prior = priorRecs(hash, slip.ref);
+  if (prior && prior.length >= (prior[0].rec.sp || 1)) { slip.fastDup = true; slip.date = prior[0].tx.d; slip.amount = round2(prior.reduce((s, r) => s + (r.rec.amt || 0), 0)); slip.catOk = true; return slip; }
+  const h = await acquire();
+  try {
+    try { slip.text = await readSlipText(canvas, onProgress, h); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
+    catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
+    // Account check, second opinion: unless the first read already shows the company account as sender, look again.
+    if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
+      const again = async v => { const t = await readAccountsAgain(canvas, v, h); return { t, a: acctTokens(t.split(/\n+/)).map(x => x.d) }; };
+      try {
+        const r2 = await again(0); slip.text2 = r2.t; slip.accts2 = r2.a;
+        // Third opinion when the second read found nothing or disagrees with the first.
+        if (accountStatus(slip, accounts) === 'unsure' || globalThis.__allReads) { const r3 = await again(1); slip.text3 = r3.t; slip.accts3 = r3.a; }
+      } catch { if (!slip.accts2) slip.accts2 = null; }
+    }
+  } finally { release(h); }
   // Is this picture a transfer slip at all? Count independent signs; a photo of something else has at most one.
   const signs = (slip.amount > 0) + !!slip.acct + !!qr + !!slip.date + /สำเร็จ|โอนเงิน|จำนวน|ธรรมเนียม|อ้างอิง|transfer|successful|amount|fee/i.test(slip.text);
   slip.notSlip = !slip.readFailed && signs <= 1 && !/\d{3,}/.test(slip.acct || '');
   if (!(slip.amount > 0)) slip.problems.push('อ่านยอดเงินไม่ได้');
   if (!slip.date) { slip.date = today(); slip.dateGuess = true; slip.problems.push('อ่านวันที่ไม่ได้ ใช้วันนี้แทน'); }
-  slip.imgId = slip.id; // several entries can share one slip image (see splitSlip)
   return slip;
 }
 const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, accts: p.accts, acctName: p.acctName, bulk: p.bulk });
@@ -199,8 +228,12 @@ const partsOf = t => (t.p && t.p.length ? t.p : noteAmounts0(t.n));
 
 // slip: {amount,date,dateGuess,time,memo,ref,hash,type,cat}; claimed: Map txId -> [amounts] already taken by other slips of this batch
 export function decide(slip, claimed = new Map(), batch = []) {
-  const { list, catById } = view();
-  for (const t of list) for (const s of t.s || []) if ((s.h && s.h === slip.hash) || (slip.ref && s.ref === slip.ref)) return { kind: 'dup', target: t, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' };
+  const { catById } = view(), I = index();
+  // Same picture already attached? For a slip split into several entries each part is judged by its own amount,
+  // so a part saved earlier does not block the parts still waiting.
+  const prior = priorRecs(slip.hash, slip.ref), hit = prior && prior.find(r => !slip.split || same(r.rec.amt || 0, slip.amount));
+  if (hit) return { kind: 'dup', target: hit.tx, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' };
+  const list = []; for (let k = -3; k <= 3; k++) { const day = I.byDate.get(addDays(slip.date, k)); if (day) list.push(...day); }
   if (batch.some(b => b !== slip && b.imgId !== slip.imgId && ((b.hash === slip.hash) || (slip.ref && b.ref === slip.ref)) && batch.indexOf(b) < batch.indexOf(slip))) return { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' };
   if (!(slip.amount > 0)) return { kind: 'new', why: '' };
   const at = slip.time ? slip.date + ' ' + slip.time : '', sure = !!slip.cat && slip.catScore >= 0.8;
@@ -226,7 +259,7 @@ export function decide(slip, claimed = new Map(), batch = []) {
     // entry than a new expense, so never add it silently.
     // The last imported day itself is NOT covered: the books stop part-way through it, so later slips that day are new.
     if (slip.type === 'o' && slip.date < lastImported()) {
-      const day = list.filter(t => t.d === slip.date && t.t === 'o' && catById.get(t.c)?.type !== 'wd').map(t => ({ t, dd: 0, part: true, loose: true })).sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat));
+      const day = (I.byDate.get(slip.date) || []).filter(t => t.t === 'o' && catById.get(t.c)?.type !== 'wd').map(t => ({ t, dd: 0, part: true, loose: true })).sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat));
       return { kind: 'ask', cands: day.slice(0, 14), covered: true, why: 'สลิปนี้ลงวันที่ก่อนวันสุดท้ายที่นำเข้าจาก Excel และไม่พบรายการที่ยอดตรงกัน อาจรวมอยู่ในรายการอื่นของวันนั้น หรือเป็นรายการที่ยังไม่เคยลง' };
     }
     return { kind: 'new', why: '' };
@@ -267,13 +300,56 @@ export function accountStatus(slip, accounts) {
 }
 // One slip, several purposes: a memo like "Shipping 490 bg 210" whose numbers add up to the slip total
 // becomes one row per purpose, all pointing at the same slip image.
-export function splitSlip(slip) {
-  if (!(slip.amount > 0) || !slip.memo) return [slip];
-  const parts = []; let rest = slip.memo;
-  for (const m of slip.memo.matchAll(/([^\d=,+]+?)\s*[=:]?\s*(\d[\d,]*(?:\.\d{1,2})?)(?=[\s,+;/]|$)/g)) { parts.push({ label: m[1].replace(/^[\s,+;/]+/, '').trim(), amt: parseFloat(m[2].replace(/,/g, '')) }); rest = rest.replace(m[0], ''); }
-  if (parts.length < 2 || parts.some(p => !p.label || !(p.amt > 0)) || /[A-Za-zก-๙]/.test(rest) || Math.abs(parts.reduce((s, p) => s + p.amt, 0) - slip.amount) > 0.005) return [slip];
-  return parts.map((p, i) => ({ ...slip, id: slip.id + '-' + (i + 1), imgId: slip.id, amount: round2(p.amt), memo: p.label, split: { i: i + 1, n: parts.length, total: slip.amount }, problems: [...slip.problems] }));
+const NUM = /^(\d[\d,]*(?:\.\d{1,2})?)(?:บาท|บ\.?|฿|\.-)?$/;
+function memoParts(memo) {
+  const words = String(memo).replace(/[=:]/g, ' ').split(/[\s,+;/&]+/).filter(Boolean), isNum = w => NUM.test(w), val = w => parseFloat(w.match(NUM)[1].replace(/,/g, ''));
+  if (!words.some(isNum)) return { words, parts: null };
+  const parts = [];
+  if (isNum(words[0])) { let cur = null; for (const w of words) { if (isNum(w)) { cur = { label: '', amt: val(w) }; parts.push(cur); } else cur.label += (cur.label ? ' ' : '') + w; } } // "490 shipping 210 bg"
+  else { let label = []; for (const w of words) { if (isNum(w)) { parts.push({ label: label.join(' '), amt: val(w) }); label = []; } else label.push(w); } if (label.length) parts.push({ label: label.join(' '), amt: null }); } // "shipping 490 bg 210", "ems 37 ตีกลับ"
+  return { words, parts };
 }
+// Labels with no amounts ("ems ตีกลับ"): cut the memo into pieces that each name a different category with confidence.
+function labelSegments(words, type) {
+  const n = words.length; if (n < 2 || n > 7) return null; let best = null;
+  for (let mask = 1; mask < (1 << (n - 1)); mask++) {
+    const segs = []; let cur = [words[0]];
+    for (let i = 1; i < n; i++) { if ((mask >> (i - 1)) & 1) { segs.push(cur.join(' ')); cur = [words[i]]; } else cur.push(words[i]); }
+    segs.push(cur.join(' '));
+    const ms = segs.map(s => match(s, 0, type)[0]);
+    if (ms.some(m => !m || m.s < 0.8) || ms.some((m, i) => i && m.c === ms[i - 1].c)) continue;
+    const score = Math.min(...ms.map(m => m.s)) - segs.length * 0.001;
+    if (!best || score > best.score) best = { score, segs, cats: ms.map(m => m.c) };
+  }
+  return best;
+}
+// One slip, several purposes -> one row per purpose, all pointing at the same slip image.
+//  1. amounts written in the memo that add up to the slip ("Shipping 490 bg 210", "490 shipping 210 bg")
+//  2. one amount left out: it is the remainder ("ems 37 ตีกลับ")
+//  3. no amounts at all: accepted only when that day's entries in those categories add up to the slip exactly
+export function splitSlip(slip) {
+  if (!(slip.amount > 0) || !slip.memo || slip.split) return [slip];
+  slip.multi = null;
+  const rows = parts => parts.map((p, i) => ({ ...slip, multi: null, id: slip.id + '-' + (i + 1), imgId: slip.imgId || slip.id, amount: round2(p.amt), memo: p.label, split: { i: i + 1, n: parts.length, total: slip.amount }, problems: [...slip.problems], res: undefined, dec: undefined, choice: undefined }));
+  const { words, parts } = memoParts(slip.memo);
+  if (parts) {
+    if (parts.length < 2 || parts.some(p => !p.label || !/[A-Za-zก-๙]/.test(p.label))) return [slip];
+    const missing = parts.filter(p => p.amt == null), sum = parts.reduce((s, p) => s + (p.amt || 0), 0);
+    if (!missing.length && Math.abs(sum - slip.amount) < 0.005) return rows(parts);
+    if (missing.length === 1 && slip.amount - sum > 0.004) { missing[0].amt = round2(slip.amount - sum); return rows(parts); }
+    return [slip];
+  }
+  if (DB.learned[nz(slip.memo)]) return [slip];                       // the user already said what this memo is
+  const seg = labelSegments(words, slip.type); if (!seg) return [slip];
+  slip.multi = seg.segs;                                              // names several categories; amounts still unknown
+  if (slip.dateGuess) return [slip];
+  const day = (index().byDate.get(slip.date) || []).filter(t => t.t === slip.type);
+  const options = seg.cats.map(c => day.filter(t => t.c === c && !(t.s || []).length)); if (options.some(o => !o.length)) return [slip];
+  const combos = []; (function walk(i, pick, sum) { if (combos.length > 1) return; if (i === options.length) { if (Math.abs(sum - slip.amount) < 0.005) combos.push(pick); return; } for (const t of options[i]) walk(i + 1, [...pick, t], sum + t.a); })(0, [], 0);
+  if (combos.length !== 1) return [slip];
+  slip.multi = null; return rows(combos[0].map((t, i) => ({ label: seg.segs[i], amt: t.a })));
+}
+// Last date covered by the imported books (cached per data revision).
 let liRev = -1, liDate = '';
 function lastImported() { if (liRev !== revision()) { liRev = revision(); liDate = ''; for (const t of view().list) if (t.src === 'excel' && t.d > liDate) liDate = t.d; } return liDate; }
 export function categorize(slip) {
@@ -281,9 +357,13 @@ export function categorize(slip) {
     const g = slip.bulk.name ? match(slip.bulk.name, slip.amount, slip.type)[0] : null;
     if (g && g.s >= 0.8) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; return; }
   }
+  if (slip.multi && !slip.catManual) { // several purposes in one memo but no amounts: a person splits it or picks one category
+    const r = match(slip.memo, slip.amount, slip.type)[0];
+    slip.res = r ? { ...r, why: 'โน้ตมีหลายรายการ (' + slip.multi.join(', ') + ') แต่ไม่มียอดแยก' } : null; slip.cat = ''; slip.catScore = 0; slip.catOk = false; return;
+  }
   const bc = slip.bulk && !slip.memo && DB.settings.bulkCat && view().catById.get(DB.settings.bulkCat);
   if (bc) { slip.res = { c: bc.id, s: 1, why: 'สลิปโอนกลุ่มที่ไม่มีโน้ต จัดเข้าหมวดที่ตั้งไว้' }; slip.cat = bc.id; slip.catScore = 1; slip.catOk = true; return; }
   const r = match(slip.memo, slip.amount, slip.type)[0];
   slip.res = r || null; slip.cat = r && r.s >= 0.5 ? r.c : ''; slip.catScore = r ? r.s : 0; slip.catOk = !!r && r.s >= 0.8; // below 0.8 the user is asked before saving
 }
-export async function stopReader() { if (worker) { try { await worker.terminate(); } catch { } worker = null; } }
+

@@ -1,18 +1,19 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128d';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128d';
-import { GH } from './github.js?v=1128d';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128d';
-import { match } from './match.js?v=1128d';
-import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js?v=1128d';
-import { parseWorkbook, applyImport } from './importer.js?v=1128d';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128d';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js?v=1128d';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128e';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128e';
+import { GH } from './github.js?v=1128e';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128e';
+import { match } from './match.js?v=1128e';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1128e';
+import { parseWorkbook, applyImport } from './importer.js?v=1128e';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128e';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1128e';
 
-import * as storeMod from './store.js?v=1128d';
-import * as viewsMod from './views.js?v=1128d';
-import * as slipMod from './slip.js?v=1128d';
+import * as storeMod from './store.js?v=1128e';
+import * as viewsMod from './views.js?v=1128e';
+import * as slipMod from './slip.js?v=1128e';
 
+import { idbGet, idbSet } from './idb.js?v=1128e';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -133,6 +134,7 @@ async function start(sess) {
   S.session = sess; perm.readOnly = sess.role === 'viewer';
   root.innerHTML = '<div class="gate"><div class="sub">กำลังโหลดข้อมูล…</div></div>';
   try { await initStore(connOf(sess)); } catch (e) { fail(e); }
+  await loadQueue();
   const last = view().last; const t = today();
   S.year = +t.slice(0, 4); S.month = +t.slice(5, 7) - 1;
   if (last && last.d < t.slice(0, 7)) { S.year = +last.d.slice(0, 4); S.month = +last.d.slice(5, 7) - 1; }
@@ -225,25 +227,50 @@ function redecide(except) {
     if (s.choice) { if (s.choice.kind === 'attach') claim(s.choice.id, s.amount); continue; }
     s.dec = decide(s, claimed, S.slips); if (s.dec.kind === 'attach') claim(s.dec.target.id, s.amount);
   }
+  persistQueue();
   return claimed;
 }
+// Rows still waiting (not saved yet) survive closing the app: kept on this device until reviewed or cleared.
+const persistQueue = debounce(() => { idbSet('kv', 'reviewQueue', S.slips.map(s => { const { url, dec, res, fresh, ...rest } = s; return rest; })).catch(() => { }); }, 600);
+async function loadQueue() {
+  const q = await idbGet('kv', 'reviewQueue').catch(() => null); if (!q || !q.length) return;
+  S.slips = q.filter(s => s.blob).map(s => ({ ...s, url: URL.createObjectURL(s.blob) }));
+  S.slips.forEach(s => { if (!s.fastDup && !s.catManual) categorize(s); }); redecide();
+}
+// A memo edited into several amounts ("ems 37 ตีกลับ 72") becomes several rows on the spot.
+function resplit(s) {
+  if (s.split) return false; const rows = splitSlip(s); if (rows.length < 2) return false;
+  rows.forEach(r => { categorize(r); r.acctAsk = s.acctAsk; }); S.slips.splice(S.slips.indexOf(s), 1, ...rows); return true;
+}
+const fileQueue = [];
 async function handleSlipFiles(files) {
   files = [...files].filter(f => f.type.startsWith('image/')); if (!files.length) return;
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
-  S.page = 'slip'; S.busy = { done: 0, total: files.length, p: 0 }; render(); let lastDraw = Date.now();
-  for (const f of files) {
+  fileQueue.push(...files);
+  if (S.busy) { S.busy.total += files.length; render(); return; } // a batch is already running: just join it
+  const par = Math.min(readerCount(), fileQueue.length);
+  S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; render(); let lastDraw = Date.now();
+  const one = async f => {
     try {
-      const slip = await processFile(f, p => { S.busy.p = p; const bar = $('.prog i'); if (bar) bar.style.width = ((S.busy.done + p) / S.busy.total * 100).toFixed(0) + '%'; }, DB.settings.accounts);
-      if (slip.notSlip) drop(slip, 'notslip');
+      const slip = await processFile(f, null, DB.settings.accounts);
+      if (slip.fastDup) S.slips.push(slip);
+      else if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
-    S.busy.done++; S.busy.p = 0; redecide();
-    if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { render(); lastDraw = Date.now(); } // big batches: redraw sparingly
-  }
-  S.busy = null; stopReader();
+    S.busy.done++;
+    try { // one bad picture must never stall the rest of the batch
+      redecide();
+      if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { render(); lastDraw = Date.now(); } // big batches: redraw sparingly
+      else { const bar = $('.prog i'); if (bar) bar.style.width = (S.busy.done / S.busy.total * 100).toFixed(0) + '%'; }
+    } catch (e) { console.error(e); }
+  };
+  try { await Promise.all(Array.from({ length: par }, async () => { while (fileQueue.length) await one(fileQueue.shift()); })); }
+  finally { S.busy = null; fileQueue.length = 0; }
   if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) return accountPicker();
   sortByAccount(); redecide(); render();
+  const h = S.slips.filter(s => slipState(s) === 'hold').length;
+  if (h) toast(`อ่านครบแล้ว · มี ${h} รายการที่แยกไว้รอตรวจสอบ บันทึกรายการที่พร้อมไปก่อนได้`, 6000);
 }
 // Keep only slips paid from the company's account. Slips from any other account are dropped on the spot:
 // their image is released and nothing about them is stored.
@@ -299,7 +326,7 @@ function memoAskModal(slip, after) {
   openModal(`<h2>${ic('warn')} ไม่แน่ใจโน้ตของสลิปนี้</h2><div class="alert warn">${ic('warn')}<div><b>${slip.memo ? 'ระบบไม่แน่ใจว่าโน้ตนี้ควรอยู่หมวดไหน' : 'อ่านโน้ตจากสลิปนี้ไม่ได้'}</b><span class="sub">ตรวจโน้ตและเลือกหมวดก่อนบันทึก ระบบจะจำไว้ใช้กับโน้ตแบบนี้ครั้งหน้า</span></div></div>
    <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><img src="${slip.url}" alt="สลิป" style="width:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
     <div class="form" style="flex:1"><div class="kv"><span>วันที่</span><b>${dL(slip.date)}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount || 0)}</b></div>
-     <label>โน้ต (แก้ได้ถ้าระบบอ่านผิด)<input class="field" id="k-memo" value="${esc(slip.memo)}"></label></div></div>
+     <label>โน้ต (แก้ได้ถ้าระบบอ่านผิด ถ้าสลิปนี้จ่ายหลายรายการ พิมพ์ยอดแยกได้ เช่น ems 37 ตีกลับ 72)<input class="field" id="k-memo" value="${esc(slip.memo)}"></label></div></div>
    <div class="form" id="k-opts">${memoOpts(sug, slip.cat)}</div>
    <label class="form" style="font-size:12px;color:var(--muted)">หรือเลือกหมวดอื่น<select class="field" id="k-cat"><option value="">เลือกหมวด</option>${catOptions('', slip.type)}</select></label>
    <div class="err" id="m-err"></div><div class="row"><button class="btn" data-m="skip">ข้ามใบนี้ ไม่บันทึก</button><span style="flex:1"></span><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="ok">ยืนยัน</button></div>`, {
@@ -310,8 +337,10 @@ function memoAskModal(slip, after) {
       zoom(el) { viewer([el.dataset.v]); },
       skip() { slip.choice = { kind: 'skip' }; closeModal(); redecide(); render(); after?.(); },
       ok() {
-        const c = $('#k-cat').value || $('input[name=kc]:checked', layer)?.value; if (!c) { $('#m-err').textContent = 'เลือกหมวดก่อนยืนยัน'; return; }
-        slip.memo = $('#k-memo').value.trim(); slip.cat = c; slip.catManual = true; slip.catOk = true; slip.catScore = 1;
+        const c = $('#k-cat').value || $('input[name=kc]:checked', layer)?.value, multi = splitSlip({ ...slip, memo: $('#k-memo').value.trim(), split: undefined }).length > 1;
+        if (!c && !multi) { $('#m-err').textContent = 'เลือกหมวดก่อนยืนยัน'; return; }
+        slip.memo = $('#k-memo').value.trim();
+        if (!resplit(slip)) { slip.cat = c; slip.catManual = true; slip.catOk = true; slip.catScore = 1; }
         closeModal(); redecide(); render(); after?.();
       },
     },
@@ -341,33 +370,41 @@ function askModal(slip, after) {
     },
   }, true);
 }
+// Saves what is ready. Rows the system is unsure about stay behind in "รอตรวจสอบ" and never block the rest.
 async function saveSlips() {
   redecide();
-  const acct = S.slips.find(s => s.acctAsk);
-  if (acct) return acctAskModal(acct, saveSlips);
-  const ask = S.slips.find(s => !s.choice && s.dec.kind === 'ask');
-  if (ask) return askModal(ask, saveSlips);
-  const eff = s => s.choice?.kind || s.dec.kind;
-  const unsure = S.slips.find(s => eff(s) === 'new' && !s.catOk && s.amount > 0);
-  if (unsure) return memoAskModal(unsure, saveSlips);
-  const bad = S.slips.find(s => eff(s) === 'new' && (!(s.amount > 0) || !s.cat || !s.date));
-  if (bad) { toast('มีสลิปที่ยังไม่ครบ: กรอกยอดเงินและเลือกหมวดให้ครบก่อนบันทึก', 4500); const el = $(`[data-slip="${bad.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-  let nNew = 0, nAtt = 0, nSkip = 0; const paths = new Map(); // one stored image per slip, even when it is split into several entries
+  const state = new Map(S.slips.map(s => [s, slipState(s)])), ready = S.slips.filter(s => state.get(s) === 'ready'), nSkip = S.slips.filter(s => state.get(s) === 'off').length;
+  if (!ready.length && !nSkip) return toast('ยังไม่มีรายการที่พร้อมบันทึก กด “ตรวจทีละใบ” ในกลุ่มรอตรวจสอบก่อน', 4500);
+  let nNew = 0, nAtt = 0; const paths = new Map(); // one stored image per slip, even when it is split into several entries
   try {
-    for (const s of S.slips) {
-      const k = eff(s);
-      if (k === 'dup' || k === 'skip') { nSkip++; continue; }
+    for (const s of ready) {
+      const k = s.choice?.kind || s.dec.kind;
       if (!paths.has(s.imgId)) paths.set(s.imgId, await addSlipBlob(s.imgId, s.blob, ym(s.date)));
-      const rec = { id: s.imgId, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: paths.get(s.imgId) };
+      const rec = { id: s.imgId, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: paths.get(s.imgId), ...(s.split ? { sp: s.split.n } : {}) };
       if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); putTx({ id: t.id, s: [...(t.s || []), rec] }); nAtt++; }
       else {
         putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' });
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
     }
-    S.slips = []; clearDropped(); S.slipShow = 30; render(); flush();
-    toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้าม ' + nSkip : ''}`, 5000);
+    const keepUrls = new Set(); S.slips.forEach(s => { if (state.get(s) === 'hold') keepUrls.add(s.url); });
+    S.slips.forEach(s => { if (state.get(s) !== 'hold' && !keepUrls.has(s.url)) URL.revokeObjectURL(s.url); });
+    S.slips = S.slips.filter(s => state.get(s) === 'hold'); S.slipShow = 30;
+    if (!S.slips.length) clearDropped();
+    redecide(); render(); flush();
+    toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้ามสลิปซ้ำ ' + nSkip : ''}${S.slips.length ? ' · เหลือรอตรวจสอบ ' + S.slips.length : ''}`, 6000);
   } catch (e) { fail(e); }
+}
+// Walk through the held rows one at a time; stopping half-way keeps the rest for later.
+function reviewNext() {
+  redecide(); render();
+  const s = S.slips.find(x => slipState(x) === 'hold'); if (!s) return toast('ตรวจครบแล้ว กดบันทึกได้เลย');
+  const k = s.choice?.kind || s.dec.kind;
+  if (s.acctAsk) return acctAskModal(s, reviewNext);
+  if (s.dateGuess) { toast('อ่านวันที่ของสลิปนี้ไม่ได้: แก้วันที่ หรือกด “ยืนยันวันที่นี้”', 5000); return $(`[data-slip="${s.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (!s.choice && k === 'ask') return askModal(s, reviewNext);
+  if (k === 'new' && !s.catOk && s.amount > 0) return memoAskModal(s, reviewNext);
+  toast('รายการนี้ยังไม่ครบ: กรอกยอดเงิน วันที่ และหมวด', 4500); $(`[data-slip="${s.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ---------- other dialogs ----------
@@ -479,7 +516,8 @@ const ACT = {
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
-  'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); }, 'slip-save'() { saveSlips(); return false; },
+  'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); persistQueue(); }, 'slip-review'() { reviewNext(); return false; },
+  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; },
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
   'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; },
@@ -541,9 +579,9 @@ document.addEventListener('change', e => {
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
     const s = S.slips.find(x => x.id === t.closest('[data-slip]').dataset.slip); if (!s) return; const f = t.dataset.sf;
-    if (f === 'date') { s.date = t.value || s.date; s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); }
+    if (f === 'date') { s.date = t.value || s.date; s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่'));  if (!s.split && s.multi && resplit(s)) { redecide(); render(); return; } }
     else if (f === 'amount') { s.amount = parseAmount(t.value); if (s.amount > 0) s.problems = s.problems.filter(p => !p.includes('ยอดเงิน')); }
-    else if (f === 'memo') s.memo = t.value.trim();
+    else if (f === 'memo') { s.memo = t.value.trim(); if (resplit(s)) { redecide(); render(); return; } }
     else if (f === 'cat') { s.cat = t.value; s.catManual = !!t.value; s.catOk = !!t.value; s.catScore = 1; }
     if ((f === 'memo' || f === 'amount') && !s.catManual) categorize(s);
     if (f !== 'cat') delete s.choice;

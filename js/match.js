@@ -2,8 +2,8 @@
 // Signals, strongest first: (1) corrections the user made before, (2) category names and their keywords,
 // (3) generic synonyms (Thai/English spellings), (4) labels learned from past notes ("The Mall=1700"),
 // (5) how often this exact amount went to a category. Fuzzy matching tolerates typos.
-import { DB, view, revision } from './store.js?v=1128d';
-import { nz, fmt } from './util.js?v=1128d';
+import { DB, view, revision } from './store.js?v=1128e';
+import { nz, fmt } from './util.js?v=1128e';
 
 // OCR often drops Thai tone marks, so matching ignores them (น้ำดื่ม = นำดืม)
 const mz = s => nz(s).replace(/[\u0e47-\u0e4e]/g, '');
@@ -56,7 +56,14 @@ function build() {
 }
 
 // -> [{c, s (0..1), why}] best first, max 3. type: 'o' (expense) | 'i' (income)
+let memoRev = -1; const memoCache = new Map();
 export function match(memo, amount, type = 'o') {
+  if (memoRev !== revision()) { memoRev = revision(); memoCache.clear(); }
+  const ck = type + '|' + (amount || 0) + '|' + (memo || ''); let hit = memoCache.get(ck);
+  if (!hit) { hit = matchNow(memo, amount, type); memoCache.set(ck, hit); }
+  return hit;
+}
+function matchNow(memo, amount, type) {
   const { alias, amt, catType } = build(); const raw = String(memo || '').toLowerCase(), t = mz(memo);
   const ok = c => type === 'o' ? catType.get(c) === 'out' : catType.get(c) !== 'out';
   const sc = {}, why = {};
