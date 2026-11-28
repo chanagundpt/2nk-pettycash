@@ -1,13 +1,17 @@
 // Boot, login gate, event wiring, dialogs.
-import { $, $$, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js';
-import { GH } from './github.js';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js';
-import { match } from './match.js';
-import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js';
-import { parseWorkbook, applyImport } from './importer.js';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js';
+import { BUILD, $, $$, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128c';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128c';
+import { GH } from './github.js?v=1128c';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128c';
+import { match } from './match.js?v=1128c';
+import { processFile, quickSlip, findDuplicate, decide, categorize, stopReader, accountStatus, splitSlip } from './slip.js?v=1128c';
+import { parseWorkbook, applyImport } from './importer.js?v=1128c';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128c';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop } from './views.js?v=1128c';
+
+import * as storeMod from './store.js?v=1128c';
+import * as viewsMod from './views.js?v=1128c';
+import * as slipMod from './slip.js?v=1128c';
 
 const root = $('#root'), layer = $('#layer');
 
@@ -560,4 +564,16 @@ document.addEventListener('pointermove', e => {
   tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, e.clientX + 12)) + 'px'; tip.style.top = Math.max(8, e.clientY - h - 10) + 'px';
 });
 void confCell; void be; void MF; void round2; void isRemote;
-boot().catch(fail);
+// A newer build on the server? Offer one tap to switch; the new address bypasses every cached file.
+async function checkBuild() {
+  try {
+    const r = await fetch('./version.json?' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const v = (await r.json()).build;
+    if (v && v !== BUILD && BUILD !== 'dev' && !$('#newver')) {
+      const el = document.createElement('button'); el.id = 'newver'; el.className = 'newver'; el.textContent = 'มีเวอร์ชันใหม่ แตะเพื่ออัปเดต';
+      el.onclick = () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v)); }; document.body.appendChild(el);
+    }
+  } catch { }
+}
+setInterval(checkBuild, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
+window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod }; // build id, visible from the console when reporting a problem
+boot().then(checkBuild).catch(fail);

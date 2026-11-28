@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js';
-import { match } from './match.js';
-import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js';
+import { DB, view, revision } from './store.js?v=1128c';
+import { match } from './match.js?v=1128c';
+import { loadScript, sha256Hex, round2, today, dayDiff, nz, MS, MF, uid } from './util.js?v=1128c';
 
 const V = 'vendor/';
 let worker = null;
@@ -79,12 +79,21 @@ function acctTokens(lines) {
 }
 // Second, focused look at the account lines only: the upper part of the slip, enlarged, high contrast, and the reader
 // restricted to the characters an account number can contain. Used whenever the first read does not show the company account.
-async function readAccountsAgain(canvas) {
+async function readAccountsAgain(canvas, variant = 0) {
   const w = await getWorker(), sx = 0, sy = Math.round(canvas.height * 0.05), sw = Math.round(canvas.width * 0.74), sh = Math.round(canvas.height * 0.62);
-  const k = Math.min(2.2, 2200 / sw), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  const k = Math.min(variant ? 3 : 2.2, (variant ? 2800 : 2200) / sw), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  const im = x.getImageData(0, 0, c.width, c.height), p = im.data;
-  for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = Math.max(0, Math.min(255, (g - 128) * 1.8 + 128)); p[i] = p[i + 1] = p[i + 2] = g; }
+  const im = x.getImageData(0, 0, c.width, c.height), p = im.data, n = p.length / 4;
+  if (!variant) { // variant 0: grey + strong contrast
+    for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = Math.max(0, Math.min(255, (g - 128) * 1.8 + 128)); p[i] = p[i + 1] = p[i + 2] = g; }
+  } else {        // variant 1: larger, pure black on white (Otsu threshold) — a genuinely different look at the same lines
+    const hist = new Uint32Array(256), gray = new Uint8Array(n);
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) { gray[j] = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) | 0; hist[gray[j]]++; }
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, best = 0, thr = 127;
+    for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sumB += t * hist[t]; const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; thr = t; } }
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) p[i] = p[i + 1] = p[i + 2] = gray[j] > thr ? 255 : 0;
+  }
   x.putImageData(im, 0, 0);
   await w.setParameters({ tessedit_char_whitelist: '0123456789xX-' }); // page layout mode is left untouched: changing it reorders lines on later slips
   try { const { data } = await w.recognize(c); return data.text || ''; }
@@ -165,7 +174,12 @@ export async function processFile(file, onProgress, accounts = []) {
   catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
   // Account check, second opinion: unless the first read already shows the company account as sender, look again.
   if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
-    try { slip.text2 = await readAccountsAgain(canvas); slip.accts2 = acctTokens(slip.text2.split(/\n+/)).map(t => t.d); } catch { slip.accts2 = null; }
+    const again = async v => { const t = await readAccountsAgain(canvas, v); return { t, a: acctTokens(t.split(/\n+/)).map(x => x.d) }; };
+    try {
+      const r2 = await again(0); slip.text2 = r2.t; slip.accts2 = r2.a;
+      // Third opinion when the second read found nothing or disagrees with the first.
+      if (accountStatus(slip, accounts) === 'unsure' || globalThis.__allReads) { const r3 = await again(1); slip.text3 = r3.t; slip.accts3 = r3.a; }
+    } catch { if (!slip.accts2) slip.accts2 = null; }
   }
   // Is this picture a transfer slip at all? Count independent signs; a photo of something else has at most one.
   const signs = (slip.amount > 0) + !!slip.acct + !!qr + !!slip.date + /สำเร็จ|โอนเงิน|จำนวน|ธรรมเนียม|อ้างอิง|transfer|successful|amount|fee/i.test(slip.text);
@@ -236,17 +250,20 @@ export function decide(slip, claimed = new Map(), batch = []) {
 const editDist1 = (a, b) => { if (a === b) return false; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } } return true; };
 export function accountStatus(slip, accounts) {
   if (!accounts || !accounts.length) return 'none';
-  const a1 = slip.accts && slip.accts.length ? slip.accts : (slip.acct ? [slip.acct] : []), a2 = slip.accts2 || [];
+  const a1 = slip.accts && slip.accts.length ? slip.accts : (slip.acct ? [slip.acct] : []), a2 = slip.accts2 || [], a3 = slip.accts3 || [];
   const is = d => accounts.some(a => a.d === d), near = d => accounts.some(a => editDist1(a.d, d) || (a.d.length >= 4 && d.includes(a.d)) || (d.length >= 4 && a.d.includes(d)));
   const seen = t => accounts.some(a => new RegExp('(^|[^\\d.,])' + a.d + '(?!\\d)').test(t || ''));
-  if (is(a1[0]) || is(a2[0])) return 'mine';                         // either read shows the company account as the sender
+  if (is(a1[0]) || is(a2[0]) || is(a3[0])) return 'mine';              // any read shows the company account as the sender
   // Any trace of the company account anywhere, or a near miss: a person decides.
-  if (a1.some(is) || a2.some(is) || a1.some(near) || a2.some(near) || seen(slip.text) || seen(slip.text2)) return 'unsure';
-  if (!a1.length && !a2.length) return 'unsure';                     // no account could be read at all
-  // Discard only when the focused second read confirms a different sender, or when it was not needed/possible
-  // but the first read is unambiguous (two or more accounts read, none of them the company's).
-  if (slip.accts2) return a2.length && (a2[0] === a1[0] || a2.length >= 2) ? 'other' : 'unsure';
-  return a1.length >= 2 ? 'other' : 'unsure';
+  const all = [...a1, ...a2, ...a3];
+  if (all.some(is) || all.some(near) || seen(slip.text) || seen(slip.text2) || seen(slip.text3)) return 'unsure';
+  if (!all.length) return 'unsure';                                    // no account could be read at all
+  if (!slip.accts2) return a1.length >= 2 ? 'other' : 'unsure';        // focused reads unavailable: only an unambiguous first read counts
+  // Discard only when the focused reads point at one and the same other sender, and something confirms it:
+  // the first read, the other focused read, or a second account read cleanly beside it.
+  const F = [a2[0], a3[0]].filter(Boolean);
+  if (F.length && F.every(x => x === F[0]) && (F[0] === a1[0] || F.length === 2 || a2.length >= 2 || a3.length >= 2)) return 'other';
+  return 'unsure';
 }
 // One slip, several purposes: a memo like "Shipping 490 bg 210" whose numbers add up to the slip total
 // becomes one row per purpose, all pointing at the same slip image.

@@ -1,8 +1,8 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js';
-import { match, level } from './match.js';
-import { voucherModel, buildPages, voucherNo } from './voucher.js';
-import { esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js?v=1128c';
+import { match, level } from './match.js?v=1128c';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1128c';
+import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1128c';
 
 const now = today();
 export const S = {
@@ -240,6 +240,7 @@ function vSet() {
      ${isRemote() ? `<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
     <div class="card form"><h2>การแสดงผล</h2><div class="pills" style="align-self:flex-start">${[['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(o => `<button data-act="mode" data-v="${o[0]}" aria-pressed="${mode === o[0]}">${o[1]}</button>`).join('')}</div></div>
    </div></div>
+  <div class="sub">เวอร์ชันโปรแกรม ${esc(BUILD)}</div>
   <div class="card form"><div class="head"><div><h2>ผู้ใช้</h2><div class="sub">เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน${admin ? '' : ' · เฉพาะผู้ดูแลจัดการผู้ใช้ได้'}</div></div><div class="row"><button class="btn sm" data-act="pw-change">เปลี่ยนรหัสผ่านของฉัน</button>${admin ? `<button class="btn pri sm" data-act="user-new">${ic('plus')}เพิ่มผู้ใช้</button>` : ''}</div></div>
    ${S.authNote ? `<div class="alert warn">${ic('warn')}<div><b>รายชื่อผู้ใช้ยังไม่ถูกเผยแพร่</b><span class="sub">${esc(S.authNote)} เครื่องอื่นจะยังเข้าสู่ระบบไม่ได้จนกว่าจะแก้</span></div><button class="btn sm" data-act="auth-show">ดูไฟล์ auth.json</button></div>` : ''}
    <div class="scroll"><table class="tbl"><thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th></th></tr></thead><tbody>
