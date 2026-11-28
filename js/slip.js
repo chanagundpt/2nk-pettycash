@@ -183,9 +183,10 @@ export function decide(slip, claimed = new Map(), batch = []) {
   if (!cands.length) {
     // Dates already covered by the imported books: a slip with no matching entry is more likely part of an existing
     // entry than a new expense, so never add it silently.
-    if (slip.type === 'o' && slip.date <= lastImported()) {
+    // The last imported day itself is NOT covered: the books stop part-way through it, so later slips that day are new.
+    if (slip.type === 'o' && slip.date < lastImported()) {
       const day = list.filter(t => t.d === slip.date && t.t === 'o' && catById.get(t.c)?.type !== 'wd').map(t => ({ t, dd: 0, part: true, loose: true })).sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat));
-      return { kind: 'ask', cands: day.slice(0, 14), covered: true, why: 'วันที่นี้อยู่ในช่วงที่นำเข้าจาก Excel แล้ว แต่ไม่พบรายการที่ยอดตรงกัน อาจรวมอยู่ในรายการอื่นของวันนั้น' };
+      return { kind: 'ask', cands: day.slice(0, 14), covered: true, why: 'สลิปนี้ลงวันที่ก่อนวันสุดท้ายที่นำเข้าจาก Excel และไม่พบรายการที่ยอดตรงกัน อาจรวมอยู่ในรายการอื่นของวันนั้น หรือเป็นรายการที่ยังไม่เคยลง' };
     }
     return { kind: 'new', why: '' };
   }
