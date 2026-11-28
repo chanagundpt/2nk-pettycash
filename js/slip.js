@@ -66,6 +66,30 @@ function monthOf(word) {
   for (let i = 0; i < 12; i++) if (sk(k) === sk(nz(MS[i])) && sk(k).length >= 2) return i;
   return -1;
 }
+function acctTokens(lines) {
+  const out = [];
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(/[^\s]*[-–—][^\s]*[-–—][^\s]*/g)) {
+      const tok = m[0]; if (tok.length < 8 || tok.length > 24) continue;
+      const mask = tok.replace(/[\d\-–—]/g, '').length, runs = (tok.match(/\d+/g) || []).filter(r => r.length >= 3 && r.length <= 6).sort((a, b) => b.length - a.length);
+      if (mask >= 3 && runs.length) out.push({ d: runs[0], i, index: m.index });
+    }
+  });
+  return out;
+}
+// Second, focused look at the account lines only: the upper part of the slip, enlarged, high contrast, and the reader
+// restricted to the characters an account number can contain. Used whenever the first read does not show the company account.
+async function readAccountsAgain(canvas) {
+  const w = await getWorker(), sx = 0, sy = Math.round(canvas.height * 0.05), sw = Math.round(canvas.width * 0.74), sh = Math.round(canvas.height * 0.62);
+  const k = Math.min(2.2, 2200 / sw), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const im = x.getImageData(0, 0, c.width, c.height), p = im.data;
+  for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = Math.max(0, Math.min(255, (g - 128) * 1.8 + 128)); p[i] = p[i + 1] = p[i + 2] = g; }
+  x.putImageData(im, 0, 0);
+  await w.setParameters({ tessedit_char_whitelist: '0123456789xX-' }); // page layout mode is left untouched: changing it reorders lines on later slips
+  try { const { data } = await w.recognize(c); return data.text || ''; }
+  finally { await w.setParameters({ tessedit_char_whitelist: '' }); }
+}
 const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y - 543 : y < 1970 ? y + 2000 : y; };
 export function parseSlipText(text) {
   text = String(text || '').replace(/\u0e4d\u0e32/g, '\u0e33'); // OCR often splits sara am into two marks
@@ -99,17 +123,16 @@ export function parseSlipText(text) {
   }
   // sender account: the first masked account number on the slip (e.g. xxx-x-x1234-x); the receiver's comes second
   const BANK = /^(ธ\.|ธนาคาร|bank|กสิกร|ไทยพาณิชย์|กรุงเทพ|กรุงไทย|กรุงศรี|ออมสิน|ทหารไทย|ttb|scb|kbank|พร้อมเพย์|promptpay)/i;
-  for (let i = 0; i < lines.length && !out.acct; i++) {
-    for (const m of lines[i].matchAll(/[xX×✕*•\d][xX×✕*•\d\-–]{6,20}/g)) {
-      const mask = (m[0].match(/[xX×✕*•]/g) || []).length, dig = m[0].replace(/\D/g, '');
-      if (mask < 3 || dig.length < 3 || dig.length > 7) continue;
-      out.acct = dig;
-      const before = lines[i].slice(0, m.index).replace(/^(จาก|from)\s*/i, '').trim();
-      const first = k => k >= 0 && rawLines[k] ? rawLines[k].trim().split(/\s{3,}/)[0].replace(/\s+/g, ' ') : ''; // stickers beside the name are far to the right
-      const up = [before, first(i - 1), first(i - 2)].filter(x => x && x.length >= 3 && !BANK.test(x.trim()) && !/\d{2}[:.]\d{2}|สำเร็จ|successful/i.test(x));
-      const nm = (up[0] || '').match(/(นาย|นางสาว|นาง|น\.ส\.|บจก\.?|บริษัท|หจก\.?|mr\.?|mrs\.?|ms\.?|miss)\s*[^\d]{2,40}/i);
-      out.acctName = (nm ? nm[0] : (up[0] || '')).replace(/^(จาก|from)\s*/i, '').trim(); break;
-    }
+  // An account is printed masked, e.g. xxx-x-x4428-x. OCR often misreads the x's (as X, %, *, ...), so a token is
+  // recognised by its shape instead: two or more dashes, a run of 3-6 digits, and at least three masking characters.
+  const toks = acctTokens(lines); out.accts = toks.map(t => t.d);
+  if (toks.length) {
+    const { i, index } = toks[0]; out.acct = toks[0].d; // the first one is the sender; also pick up the sender's name
+    const before = lines[i].slice(0, index).replace(/^(จาก|from)\s*/i, '').trim();
+    const first = k => k >= 0 && rawLines[k] ? rawLines[k].trim().split(/\s{3,}/)[0].replace(/\s+/g, ' ') : ''; // stickers beside the name are far to the right
+    const up = [before, first(i - 1), first(i - 2)].filter(x => x && x.length >= 3 && !BANK.test(x.trim()) && !/\d{2}[:.]\d{2}|สำเร็จ|successful/i.test(x));
+    const nm = (up[0] || '').match(/(นาย|นางสาว|นาง|น\.ส\.|บจก\.?|บริษัท|หจก\.?|mr\.?|mrs\.?|ms\.?|miss)\s*[^\d]{2,40}/i);
+    out.acctName = (nm ? nm[0] : (up[0] || '')).replace(/^(จาก|from)\s*/i, '').trim();
   }
   // memo
   const key = /(บันทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i;
@@ -132,7 +155,7 @@ export function findDuplicate(hash, ref) {
 }
 
 // ---------- one file -> slip draft ----------
-export async function processFile(file, onProgress) {
+export async function processFile(file, onProgress, accounts = []) {
   const buf = await file.arrayBuffer(); const hash = (await sha256Hex(buf)).slice(0, 24);
   const img = await loadImage(file); const canvas = draw(img, 1600);
   const blob = await toBlob(draw(img, 1100), 0.6); // stored copy: small but still easy to read
@@ -140,15 +163,19 @@ export async function processFile(file, onProgress) {
   const qr = await readQr(canvas); slip.ref = qrRef(qr);
   try { slip.text = await readSlipText(canvas, onProgress); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
   catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
+  // Account check, second opinion: unless the first read already shows the company account as sender, look again.
+  if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
+    try { slip.text2 = await readAccountsAgain(canvas); slip.accts2 = acctTokens(slip.text2.split(/\n+/)).map(t => t.d); } catch { slip.accts2 = null; }
+  }
   // Is this picture a transfer slip at all? Count independent signs; a photo of something else has at most one.
   const signs = (slip.amount > 0) + !!slip.acct + !!qr + !!slip.date + /สำเร็จ|โอนเงิน|จำนวน|ธรรมเนียม|อ้างอิง|transfer|successful|amount|fee/i.test(slip.text);
-  slip.notSlip = !slip.readFailed && signs <= 1;
+  slip.notSlip = !slip.readFailed && signs <= 1 && !/\d{3,}/.test(slip.acct || '');
   if (!(slip.amount > 0)) slip.problems.push('อ่านยอดเงินไม่ได้');
   if (!slip.date) { slip.date = today(); slip.dateGuess = true; slip.problems.push('อ่านวันที่ไม่ได้ ใช้วันนี้แทน'); }
   slip.imgId = slip.id; // several entries can share one slip image (see splitSlip)
   return slip;
 }
-const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, acctName: p.acctName, bulk: p.bulk });
+const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, accts: p.accts, acctName: p.acctName, bulk: p.bulk });
 
 // ---------- decide: duplicate / attach to an existing entry / ask / new ----------
 const noteAmounts0 = n => [...String(n || '').matchAll(/=\s*([\d.,+\s]+)/g)].flatMap(m => m[1].split('+').map(x => parseFloat(x.replace(/[,\s]/g, '')))).filter(x => x > 0);
@@ -209,10 +236,17 @@ export function decide(slip, claimed = new Map(), batch = []) {
 const editDist1 = (a, b) => { if (a === b) return false; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } } return true; };
 export function accountStatus(slip, accounts) {
   if (!accounts || !accounts.length) return 'none';
-  if (!slip.acct) return 'unsure';
-  if (accounts.some(a => a.d === slip.acct)) return 'mine';
-  if (accounts.some(a => editDist1(a.d, slip.acct) || (a.d.length >= 4 && slip.acct.includes(a.d)) || (slip.acct.length >= 4 && a.d.includes(slip.acct)))) return 'unsure';
-  return 'other';
+  const a1 = slip.accts && slip.accts.length ? slip.accts : (slip.acct ? [slip.acct] : []), a2 = slip.accts2 || [];
+  const is = d => accounts.some(a => a.d === d), near = d => accounts.some(a => editDist1(a.d, d) || (a.d.length >= 4 && d.includes(a.d)) || (d.length >= 4 && a.d.includes(d)));
+  const seen = t => accounts.some(a => new RegExp('(^|[^\\d.,])' + a.d + '(?!\\d)').test(t || ''));
+  if (is(a1[0]) || is(a2[0])) return 'mine';                         // either read shows the company account as the sender
+  // Any trace of the company account anywhere, or a near miss: a person decides.
+  if (a1.some(is) || a2.some(is) || a1.some(near) || a2.some(near) || seen(slip.text) || seen(slip.text2)) return 'unsure';
+  if (!a1.length && !a2.length) return 'unsure';                     // no account could be read at all
+  // Discard only when the focused second read confirms a different sender, or when it was not needed/possible
+  // but the first read is unambiguous (two or more accounts read, none of them the company's).
+  if (slip.accts2) return a2.length && (a2[0] === a1[0] || a2.length >= 2) ? 'other' : 'unsure';
+  return a1.length >= 2 ? 'other' : 'unsure';
 }
 // One slip, several purposes: a memo like "Shipping 490 bg 210" whose numbers add up to the slip total
 // becomes one row per purpose, all pointing at the same slip image.
@@ -226,6 +260,10 @@ export function splitSlip(slip) {
 let liRev = -1, liDate = '';
 function lastImported() { if (liRev !== revision()) { liRev = revision(); liDate = ''; for (const t of view().list) if (t.src === 'excel' && t.d > liDate) liDate = t.d; } return liDate; }
 export function categorize(slip) {
+  if (slip.bulk && !slip.memo) { // a group transfer: the saved group's name says what it is (e.g. "รายวัน 1")
+    const g = slip.bulk.name ? match(slip.bulk.name, slip.amount, slip.type)[0] : null;
+    if (g && g.s >= 0.8) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; return; }
+  }
   const bc = slip.bulk && !slip.memo && DB.settings.bulkCat && view().catById.get(DB.settings.bulkCat);
   if (bc) { slip.res = { c: bc.id, s: 1, why: 'สลิปโอนกลุ่มที่ไม่มีโน้ต จัดเข้าหมวดที่ตั้งไว้' }; slip.cat = bc.id; slip.catScore = 1; slip.catOk = true; return; }
   const r = match(slip.memo, slip.amount, slip.type)[0];

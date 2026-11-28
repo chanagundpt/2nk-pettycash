@@ -230,7 +230,7 @@ async function handleSlipFiles(files) {
   S.page = 'slip'; S.busy = { done: 0, total: files.length, p: 0 }; render(); let lastDraw = Date.now();
   for (const f of files) {
     try {
-      const slip = await processFile(f, p => { S.busy.p = p; const bar = $('.prog i'); if (bar) bar.style.width = ((S.busy.done + p) / S.busy.total * 100).toFixed(0) + '%'; });
+      const slip = await processFile(f, p => { S.busy.p = p; const bar = $('.prog i'); if (bar) bar.style.width = ((S.busy.done + p) / S.busy.total * 100).toFixed(0) + '%'; }, DB.settings.accounts);
       if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
@@ -243,7 +243,15 @@ async function handleSlipFiles(files) {
 }
 // Keep only slips paid from the company's account. Slips from any other account are dropped on the spot:
 // their image is released and nothing about them is stored.
-function drop(s, why) { URL.revokeObjectURL(s.url); const d = S.dropped ||= { n: 0, notSlip: 0, other: {} }; d.n++; if (why === 'notslip') d.notSlip++; else d.other[s.acct || '?'] = (d.other[s.acct || '?'] || 0) + 1; }
+function drop(s, why) { const d = S.dropped ||= { items: [] }; s.dropWhy = why; d.items.push(s); }
+function clearDropped() { for (const s of S.dropped?.items || []) if (!S.slips.some(x => x.url === s.url)) URL.revokeObjectURL(s.url); S.dropped = null; S.dropShow = false; }
+function restoreDropped(id) {
+  const d = S.dropped, s = d?.items.find(x => x.id === id); if (!s) return;
+  d.items = d.items.filter(x => x !== s); if (!d.items.length) S.dropped = null;
+  s.acctAsk = false; s.fresh = false; s.notSlip = false; s.kept = true;
+  for (const row of (s.res === undefined ? splitSlip(s) : [s])) { if (row.res === undefined) categorize(row); row.kept = true; S.slips.push(row); }
+  redecide();
+}
 function sortByAccount() {
   const acc = DB.settings.accounts; if (!acc.length) return;
   S.slips = S.slips.filter(s => {
@@ -266,7 +274,7 @@ function accountPicker() {
     acts: { ok() {
       const el = $('input[name=acct]:checked', layer); if (!el) { $('#m-err').textContent = 'เลือกหนึ่งข้อ'; return; }
       if (el.value) { const g = groups.get(el.value); setSettings({ accounts: [{ d: g.d, n: g.n || '' }] }); sortByAccount(); }
-      closeModal(); if (S.dropped?.n) toast(`คัดออก ${S.dropped.n} รูป ไม่ได้บันทึกเข้าระบบ`, 5000);
+      closeModal(); if (S.dropped?.items.length) toast(`คัดออก ${S.dropped.items.length} รูป กดดูรูปที่คัดออกเพื่อตรวจได้`, 5000);
     } },
   });
 }
@@ -353,7 +361,7 @@ async function saveSlips() {
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
     }
-    S.slips = []; S.dropped = null; S.slipShow = 30; render(); flush();
+    S.slips = []; clearDropped(); S.slipShow = 30; render(); flush();
     toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้าม ' + nSkip : ''}`, 5000);
   } catch (e) { fail(e); }
 }
@@ -467,10 +475,10 @@ const ACT = {
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
-  'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; S.dropped = null; }, 'slip-save'() { saveSlips(); return false; },
+  'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); }, 'slip-save'() { saveSlips(); return false; },
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
-  'drop-ok'() { S.dropped = null; }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; },
+  'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; },
   newcyc() { newCycleModal(); return false; },
   vprint() { printVoucher(currentVoucher()); return false; },
   vpdf(el) { busyBtn(el, () => exportPdf(currentVoucher())); return false; }, vxlsx(el) { busyBtn(el, () => exportXlsx(currentVoucher())); return false; },
