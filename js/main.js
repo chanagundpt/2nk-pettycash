@@ -1,19 +1,19 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1130a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1130a';
-import { GH } from './github.js?v=1130a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1130a';
-import { match } from './match.js?v=1130a';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1130a';
-import { parseWorkbook, applyImport } from './importer.js?v=1130a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1130a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1130a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1130b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1130b';
+import { GH } from './github.js?v=1130b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1130b';
+import { match } from './match.js?v=1130b';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1130b';
+import { parseWorkbook, applyImport } from './importer.js?v=1130b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1130b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1130b';
 
-import * as storeMod from './store.js?v=1130a';
-import * as viewsMod from './views.js?v=1130a';
-import * as slipMod from './slip.js?v=1130a';
+import * as storeMod from './store.js?v=1130b';
+import * as viewsMod from './views.js?v=1130b';
+import * as slipMod from './slip.js?v=1130b';
 
-import { idbGet, idbSet } from './idb.js?v=1130a';
+import { idbGet, idbSet } from './idb.js?v=1130b';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -506,8 +506,9 @@ const stepMonth = n => { S.txShow = 300; if (S.period === 'year') { S.year += n;
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
   period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
-  review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true }; },
-  ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; }, cycmore() { S.cycMore = true; },
+  review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true, src: '', recent: false }; },
+  ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; if (S.f.review) S.f.recent = false; },
+  frecent() { S.f.recent = !S.f.recent; if (S.f.recent) S.f.review = false; S.txShow = 300; }, cycmore() { S.cycMore = true; },
   vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
@@ -575,6 +576,7 @@ document.addEventListener('change', e => {
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
   if (M && layer.contains(t)) return M.onChange?.(t);
   if (t.id === 'fcat') { S.f.cat = t.value; render(); }
+  else if (t.id === 'fsrc') { S.f.src = t.value; S.txShow = 300; render(); }
   else if (t.id === 'r-from' || t.id === 'r-to') { const v = t.value; if (v) { if (t.id === 'r-from') { S.from = v; if (S.to < v) S.to = v; } else { S.to = v; if (S.from > v) S.from = v; } render(); } }
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
