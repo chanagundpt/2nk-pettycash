@@ -1,19 +1,19 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1128e';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1128e';
-import { GH } from './github.js?v=1128e';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1128e';
-import { match } from './match.js?v=1128e';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1128e';
-import { parseWorkbook, applyImport } from './importer.js?v=1128e';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1128e';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1128e';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1130a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1130a';
+import { GH } from './github.js?v=1130a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1130a';
+import { match } from './match.js?v=1130a';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1130a';
+import { parseWorkbook, applyImport } from './importer.js?v=1130a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1130a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1130a';
 
-import * as storeMod from './store.js?v=1128e';
-import * as viewsMod from './views.js?v=1128e';
-import * as slipMod from './slip.js?v=1128e';
+import * as storeMod from './store.js?v=1130a';
+import * as viewsMod from './views.js?v=1130a';
+import * as slipMod from './slip.js?v=1130a';
 
-import { idbGet, idbSet } from './idb.js?v=1128e';
+import { idbGet, idbSet } from './idb.js?v=1130a';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------

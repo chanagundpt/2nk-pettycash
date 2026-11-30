@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1128e';
-import { match } from './match.js?v=1128e';
-import { loadScript, sha256Hex, round2, today, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1128e';
+import { DB, view, revision } from './store.js?v=1130a';
+import { match } from './match.js?v=1130a';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1130a';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -115,6 +115,26 @@ async function readAccountsAgain(canvas, variant = 0, h) {
   try { const { data } = await w.recognize(c); return data.text || ''; }
   finally { await w.setParameters({ tessedit_char_whitelist: '' }); }
 }
+// K PLUS transaction numbers carry the moment of the transfer: 01 Y DDD HHMMSS ... (Y = last digit of the year,
+// DDD = day of the year). The same number is inside the QR code, so the date needs no text reading at all.
+export function refDate(ref, strict) {
+  const m = String(ref || '').match(strict ? /^01(\d)(\d{3})(\d{2})(\d{2})(\d{2})[A-Z]{3}\d{5}$/ : /^01(\d)(\d{3})(\d{2})(\d{2})(\d{2})/); if (!m) return null;
+  const doy = +m[2], hh = +m[3], mi = +m[4]; if (doy < 1 || doy > 366 || hh > 23 || mi > 59 || +m[5] > 59) return null;
+  const cy = new Date().getFullYear(); let y = Math.floor(cy / 10) * 10 + +m[1]; if (y > cy) y -= 10;
+  const d = new Date(y, 0, doy); if (d.getFullYear() !== y) return null;
+  return { date: ymd(d), time: String(hh).padStart(2, '0') + ':' + String(mi).padStart(2, '0') };
+}
+const refDateInText = text => { for (const m of String(text || '').matchAll(/(?<!\d)01\d{10}[A-Za-z0-9]{0,10}/g)) { const r = refDate(m[0]); if (r) return r; } return null; };
+// Focused look at the header (the line with the date and time), enlarged and with more contrast.
+async function readHeaderAgain(canvas, h) {
+  const sx = Math.round(canvas.width * 0.05), sy = Math.round(canvas.height * 0.03), sw = Math.round(canvas.width * 0.78), sh = Math.round(canvas.height * 0.24);
+  const k = Math.min(2.4, 2200 / sw), c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const im = x.getImageData(0, 0, c.width, c.height), p = im.data;
+  for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = Math.max(0, Math.min(255, (g - 128) * 1.8 + 128)); p[i] = p[i + 1] = p[i + 2] = g; }
+  x.putImageData(im, 0, 0);
+  const { data } = await h.w.recognize(c); return data.text || '';
+}
 const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y - 543 : y < 1970 ? y + 2000 : y; };
 export function parseSlipText(text) {
   text = String(text || '').replace(/\u0e4d\u0e32/g, '\u0e33'); // OCR often splits sara am into two marks
@@ -144,7 +164,6 @@ export function parseSlipText(text) {
     if (!out.time && (m = l.match(/(?:^|\D)([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*[0-5]\d)?(?!\d)/)) && !/\d\.\d{2}\s*(บาท|thb)/i.test(l) && /:|น\./.test(l)) out.time = m[1].padStart(2, '0') + ':' + m[2];
     if (!out.ref && (m = l.match(/(?:อ้างอิง|รายการ|ref)[^A-Za-z0-9]{0,12}([A-Za-z0-9]{10,})/i))) out.ref = m[1];
     if (!out.ref && (m = l.match(/^(\d{9,}[A-Z]{2,4}\d{4,})\b/))) out.ref = m[1]; // reference printed on its own line
-    if (!out.bulk && (m = l.match(/รายการทั้งหมด\s*(\d+)\s*รายการ/))) out.bulk = { n: +m[1], name: (lines[lines.indexOf(l) - 1] || '').replace(/^[^A-Za-zก-๙]+/, '') }; // one transfer paid to a saved group
   }
   // sender account: the first masked account number on the slip (e.g. xxx-x-x1234-x); the receiver's comes second
   const BANK = /^(ธ\.|ธนาคาร|bank|กสิกร|ไทยพาณิชย์|กรุงเทพ|กรุงไทย|กรุงศรี|ออมสิน|ทหารไทย|ttb|scb|kbank|พร้อมเพย์|promptpay)/i;
@@ -158,6 +177,15 @@ export function parseSlipText(text) {
     const up = [before, first(i - 1), first(i - 2)].filter(x => x && x.length >= 3 && !BANK.test(x.trim()) && !/\d{2}[:.]\d{2}|สำเร็จ|successful/i.test(x));
     const nm = (up[0] || '').match(/(นาย|นางสาว|นาง|น\.ส\.|บจก\.?|บริษัท|หจก\.?|mr\.?|mrs\.?|ms\.?|miss)\s*[^\d]{2,40}/i);
     out.acctName = (nm ? nm[0] : (up[0] || '')).replace(/^(จาก|from)\s*/i, '').trim();
+  }
+  // A transfer to a saved group ("รายวัน 1 · ทำรายการทั้งหมด 6 รายการ"). Recognised by the slip's structure, not only by
+  // reading that line: several recipient accounts, or several amount lines and no memo.
+  const bl = lines.findIndex(l => /ทั้งหมด/.test(l) || /รายการ.{0,8}\d+.{0,6}ราย/.test(l)), amtLines = lines.filter(l => /\d\.\d{2}\s*(บาท|thb)/i.test(l)).length;
+  if (bl >= 0 || out.accts.length >= 3 || (amtLines >= 4 && !/ช่วย\s*จำ|memo/i.test(text))) {
+    const clean = k => k >= 0 && rawLines[k] ? rawLines[k].trim().split(/\s{3,}/).map(x => x.replace(/^[^A-Za-zก-๙]+/, '').trim()).find(x => /[A-Za-zก-๙]{3,}/.test(x)) || '' : '';
+    let name = bl > 0 ? clean(bl - 1) : '';
+    if (!name && toks.length) for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 4) && !name; k++) { const c = clean(k); if (c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|\d{3}/.test(c)) name = c; }
+    out.bulk = { n: (bl >= 0 && +(lines[bl].match(/(\d+)\s*ราย/) || [])[1]) || Math.max(0, out.accts.length - 1), name };
   }
   // memo
   const key = /(บันทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i;
@@ -201,6 +229,25 @@ export async function processFile(file, onProgress, accounts = []) {
   try {
     try { slip.text = await readSlipText(canvas, onProgress, h); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
     catch (e) { slip.problems.push('อ่านตัวอักษรไม่สำเร็จ กรอกยอดและวันที่เอง'); slip.readFailed = true; }
+    // Date and time, most reliable source first: the QR's transaction number, then the printed number, then the header text.
+    const fromQr = refDate(qrRef(qr), true), fromNo = refDate(slip.ref) || refDateInText(slip.text), read = slip.date ? { date: slip.date, time: slip.time } : null;
+    if (fromQr) { slip.date = fromQr.date; slip.time = fromQr.time; slip.dateSrc = 'qr'; }
+    else if (read && fromNo && read.date === fromNo.date) { slip.time = read.time || fromNo.time; slip.dateSrc = 'both'; }
+    else if (!slip.readFailed && (!read || !fromNo)) {
+      // only one source (or none): take a focused second look at the header before trusting it
+      let hd = null; try { hd = parseSlipText(await readHeaderAgain(canvas, h)); } catch { }
+      const one = read || fromNo;
+      if (one && hd && hd.date === one.date) { slip.date = one.date; slip.time = one.time || hd.time; slip.dateSrc = 'confirmed'; }
+      else if (one && !(hd && hd.date)) { slip.date = one.date; slip.time = one.time || ''; slip.dateSrc = read ? 'text' : 'number'; }
+      else if (!one && hd && hd.date) { slip.date = hd.date; slip.time = hd.time; slip.dateSrc = 'header'; }
+      else if (one && hd && hd.date) { slip.date = one.date; slip.time = one.time || ''; slip.dateGuess = true; slip.problems.push('อ่านวันที่ได้ไม่ตรงกันสองรอบ โปรดตรวจ'); }
+      else slip.date = '';
+    } else if (read && fromNo) { // text and number disagree: the header decides, otherwise a person does
+      let hd = null; try { hd = parseSlipText(await readHeaderAgain(canvas, h)); } catch { }
+      const win = hd && hd.date === fromNo.date ? fromNo : hd && hd.date === read.date ? read : null;
+      if (win) { slip.date = win.date; slip.time = win.time || slip.time; slip.dateSrc = 'confirmed'; }
+      else { slip.date = fromNo.date; slip.time = fromNo.time; slip.dateGuess = true; slip.problems.push('วันที่ในหัวสลิปกับเลขที่รายการไม่ตรงกัน โปรดตรวจ'); }
+    }
     // Account check, second opinion: unless the first read already shows the company account as sender, look again.
     if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
       const again = async v => { const t = await readAccountsAgain(canvas, v, h); return { t, a: acctTokens(t.split(/\n+/)).map(x => x.d) }; };
@@ -355,7 +402,7 @@ function lastImported() { if (liRev !== revision()) { liRev = revision(); liDate
 export function categorize(slip) {
   if (slip.bulk && !slip.memo) { // a group transfer: the saved group's name says what it is (e.g. "รายวัน 1")
     const g = slip.bulk.name ? match(slip.bulk.name, slip.amount, slip.type)[0] : null;
-    if (g && g.s >= 0.8) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; return; }
+    if (g && g.s >= 0.6) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; return; }
   }
   if (slip.multi && !slip.catManual) { // several purposes in one memo but no amounts: a person splits it or picks one category
     const r = match(slip.memo, slip.amount, slip.type)[0];
