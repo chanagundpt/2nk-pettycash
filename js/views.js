@@ -1,8 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js?v=1201a';
-import { match, level } from './match.js?v=1201a';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1201a';
-import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1201a';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js?v=1201b';
+import { match, level } from './match.js?v=1201b';
+import { isClosed, beforeImport } from './slip.js?v=1201b';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1201b';
+import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1201b';
 
 const now = today();
 export const S = {
@@ -62,7 +63,10 @@ function vHome() {
    ${periodBar()}</div>`;
   if (isEmpty()) return head + onboarding();
   const nRev = reviewCount();
-  const alert = nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '';
+  // Entries added (not imported) inside the period the Excel books already cover almost always double an existing amount.
+  const dupes = v.list.filter(t => t.src !== 'excel' && t.t === 'o' && beforeImport(t.d)), dupSum = dupes.reduce((s, t) => s + t.a, 0);
+  const dupAlert = dupes.length || v.balance < -0.005 ? `<div class="alert">${ic('warn')}<div><b>${dupes.length ? `มี ${dupes.length} รายการที่ถูกเพิ่มในช่วงที่นำเข้าจาก Excel แล้ว รวม ${fmt(dupSum, 2)}` : 'ยอดคงเหลือติดลบ'}</b><span class="sub">${dupes.length ? 'รายจ่ายช่วงนั้นอยู่ใน Excel ครบแล้ว รายการเหล่านี้จึงน่าจะซ้ำและทำให้ยอดคงเหลือต่ำกว่าจริง' : 'น่าจะมีรายการซ้ำหรือยอดเบิกที่ยังไม่ได้ลง'} เปิดดูแล้วลบรายการที่ซ้ำ</span></div><button class="btn bad sm" data-act="frecent-go">ดูรายการ</button></div>` : '';
+  const alert = (dupAlert) + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
   let hero = '';
   if (cur) {
     const avail = cur.open + cur.wd + cur.inc, pct = avail > 0 ? Math.min(100, cur.out / avail * 100) : 0;
@@ -136,6 +140,7 @@ export function slipState(s) {
   if (k === 'dup' || k === 'skip') return 'off';
   if (s.acctAsk || s.dateGuess || (!s.choice && k === 'ask')) return 'hold';
   if (k === 'new' && (!s.catOk || !(s.amount > 0) || !s.cat || !s.date)) return 'hold';
+  if (k === 'new' && s.type === 'o' && isClosed(s.date)) return 'hold'; // reconciled period: never a new expense
   return 'ready';
 }
 export function slipStatus(s) {
@@ -147,6 +152,7 @@ export function slipStatus(s) {
   if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); return `<span class="chip ok">${ic('check')}แนบกับรายการเดิม${!s.choice && s.dec.part ? ' (ยอดย่อย)' : ''}</span><span class="note">${t ? txLine(t) : ''}</span><button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>`; }
   if (k === 'ask') return `<span class="chip warn">${ic('warn')}ต้องตรวจสอบ</span><span class="note">${esc(s.dec.why)}</span><button class="btn sm" data-act="slip-ask" data-v="${s.id}">ตรวจสอบ</button>`;
   if (s.acctAsk) return `<span class="chip warn">${ic('warn')}ไม่แน่ใจบัญชีผู้โอน</span><span class="note">${s.acct ? 'อ่านได้ ' + esc(s.acct) : 'อ่านเลขบัญชีไม่ได้'}</span><button class="btn sm" data-act="slip-acct" data-v="${s.id}">ตรวจสอบ</button>`;
+  if (k === 'new' && s.type === 'o' && isClosed(s.date)) return `<span class="chip warn">${ic('warn')}ช่วงที่ยอดปิดแล้ว</span><span class="note">ลงเป็นรายการใหม่ไม่ได้ เลือกรายการที่สลิปนี้รวมอยู่</span><button class="btn sm" data-act="slip-ask" data-v="${s.id}">ตรวจสอบ</button>`;
   if (!s.catOk) return `<span class="chip warn">${ic('warn')}ไม่แน่ใจโน้ต</span><span class="note">${esc(s.res?.why || (s.memo ? 'ไม่มีคำที่ตรงกับหมวดใด' : 'อ่านโน้ตไม่ได้'))}</span><button class="btn sm" data-act="slip-memo" data-v="${s.id}">ตรวจสอบ</button>`;
   return `<span class="chip">รายการใหม่</span>${confCell(s.res)}<span class="note">${esc(s.res?.why || 'ไม่มีคำหรือยอดที่ตรงกับประวัติ')}</span>${s.choice ? `<button class="btn link sm" data-act="slip-ask" data-v="${s.id}">เปลี่ยน</button>` : ''}`;
 }
@@ -251,6 +257,7 @@ function vSet() {
     <div class="two"><label>ปุ่มลัดยอดเบิก (คั่นด้วยจุลภาค)<input class="field" id="s-quick" value="${s.quick.join(', ')}"></label><label>ยอดยกมาเริ่มต้นของระบบ<input class="field num" id="s-opening" inputmode="decimal" value="${s.opening}"></label></div>
     <div class="two"><label>บัญชี 2NK สำหรับคัดสลิป (เลขที่มองเห็นในสลิป)<input class="field num" id="s-acct" inputmode="numeric" placeholder="เช่น 1234" value="${esc(s.accounts[0]?.d || '')}"></label><label>ชื่อผู้โอนของบัญชีนี้ (ไม่บังคับ)<input class="field" id="s-acctname" value="${esc(s.accounts[0]?.n || '')}"></label></div>
     <div class="sub">สลิปที่โอนจากบัญชีอื่นจะถูกทิ้งตอนอัปโหลด เว้นว่างไว้ถ้าต้องการเก็บทุกใบ</div>
+    <label>ล็อกยอดถึงวันที่ (ช่วงที่ยอดตรงกับบัญชีจริงแล้ว สลิปในช่วงนี้แนบได้อย่างเดียว ลงเป็นรายการใหม่ไม่ได้)<input class="field" type="date" id="s-lock" value="${esc(s.lockDate || '')}"></label>
     <label>สลิปโอนกลุ่มที่ไม่มีโน้ต ให้จัดเข้าหมวด<select class="field" id="s-bulk"><option value="">ไม่ตั้ง (ถามทุกครั้ง)</option>${catOptions(s.bulkCat, 'o')}</select></label>
     <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="set-save" data-w>บันทึก</button></div></div>
    <div style="display:flex;flex-direction:column;gap:16px">

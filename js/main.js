@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201a';
-import { GH } from './github.js?v=1201a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201a';
-import { match } from './match.js?v=1201a';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1201a';
-import { parseWorkbook, applyImport } from './importer.js?v=1201a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201b';
+import { GH } from './github.js?v=1201b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201b';
+import { match } from './match.js?v=1201b';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201b';
+import { parseWorkbook, applyImport } from './importer.js?v=1201b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201b';
 
-import * as storeMod from './store.js?v=1201a';
-import * as viewsMod from './views.js?v=1201a';
-import * as slipMod from './slip.js?v=1201a';
+import * as storeMod from './store.js?v=1201b';
+import * as viewsMod from './views.js?v=1201b';
+import * as slipMod from './slip.js?v=1201b';
 
-import { idbGet, idbSet } from './idb.js?v=1201a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201a';
-import * as animMod from './anim.js?v=1201a';
+import { idbGet, idbSet } from './idb.js?v=1201b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201b';
+import * as animMod from './anim.js?v=1201b';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -180,7 +180,8 @@ function txModal(id, preset = {}) {
       unslip(el) { const k = el.dataset.v; st.slips = st.slips.filter(s => s.id !== k); st.added = st.added.filter(s => s.id !== k); thumbs(); },
       async save() {
         const d = $('#m-date').value, a = parseAmount($('#m-amt').value), c = $('#m-cat').value, n = $('#m-note').value.trim();
-        if (!d) return err('เลือกวันที่'); if (!(a > 0)) return err('กรอกยอดเงินให้ถูกต้อง'); if (!c) return err('เลือกหมวด');
+        if (!d) return err('เลือกวันที่'); if (!(a > 0)) return err('กรอกยอดเงินให้ถูกต้อง');
+        if (!t && st.type === 'o' && isClosed(d) && !st.lockOk) { st.lockOk = true; return err('วันที่นี้อยู่ในช่วงที่ล็อกยอดแล้ว (ตรงกับบัญชีจริง) การเพิ่มรายการใหม่จะทำให้ยอดคงเหลือลดลง ' + f2(a) + ' ถ้าแน่ใจ กดบันทึกอีกครั้ง'); } if (!c) return err('เลือกหมวด');
         try {
           const slips = [...st.slips];
           for (const q of st.added) slips.push({ id: q.id, ref: q.ref, h: q.hash, at: '', amt: a, p: await addSlipBlob(q.id, q.blob, ym(d)) });
@@ -231,6 +232,7 @@ function redecide(except) {
   const claimed = new Map(), claim = (id, amt) => { if (!claimed.has(id)) claimed.set(id, []); claimed.get(id).push(amt); };
   for (const s of S.slips) {
     if (s === except) continue;
+    if (s.choice?.kind === 'new' && s.type === 'o' && isClosed(s.date)) delete s.choice; // an old answer that the lock no longer allows
     if (s.choice) { if (s.choice.kind === 'attach') claim(s.choice.id, s.amount); continue; }
     s.dec = decide(s, claimed, S.slips); if (s.dec.kind === 'attach') claim(s.dec.target.id, s.amount);
   }
@@ -363,8 +365,8 @@ function askModal(slip, after) {
    <div class="alert warn">${ic('warn')}<div><b>${d.covered ? 'สลิปย้อนหลัง: ไม่พบรายการที่ยอดตรงกัน' : 'สลิปนี้อาจเป็นรายการที่บันทึกไว้แล้ว'}</b><span class="sub">${esc(d.why || slip.dec?.why || '')}</span></div></div>
    <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><img src="${slip.url}" alt="สลิป" style="width:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
     <div class="kv" style="flex:1"><span>วันที่ในสลิป</span><b>${dL(slip.date)}${slip.time ? ' ' + slip.time : ''}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount)}</b><span>โน้ต</span><b>${esc(slip.memo || '-')}</b></div></div>
-   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.loose ? '<span class="chip mute">วันเดียวกัน ยอดไม่ตรง</span>' : c.sub ? '<span class="chip warn">รวมอยู่ในยอดนี้ได้</span>' : c.part ? '<span class="chip warn">ตรงกับยอดย่อย</span>' : c.dd === 0 ? '<span class="chip ok">วันเดียวกัน</span>' : `<span class="chip warn">ต่างกัน ${c.dd} วัน</span>`}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
-    ${opt('new', '<b>เป็นคนละรายการ บันทึกเป็นรายการใหม่</b>', cur?.kind === 'new')}${opt('skip', '<b>ข้ามสลิปใบนี้ ไม่บันทึก</b>', cur?.kind === 'skip')}</div>
+   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.loose ? `<span class="chip mute">${c.dd ? 'ต่างกัน 1 วัน' : 'วันเดียวกัน'} · ยังมีที่ว่างพอสำหรับยอดนี้</span>` : c.sub ? '<span class="chip warn">รวมอยู่ในยอดนี้ได้</span>' : c.part ? '<span class="chip warn">ตรงกับยอดย่อย</span>' : c.dd === 0 ? '<span class="chip ok">วันเดียวกัน</span>' : `<span class="chip warn">ต่างกัน ${c.dd} วัน</span>`}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
+    ${d.locked ? `<div class="alert info">${ic('info')}<div><b>ลงเป็นรายการใหม่ไม่ได้ในช่วงนี้</b><span class="sub">ยอดถึงวันที่ ${DB.settings.lockDate ? dL(DB.settings.lockDate) : 'สุดท้ายของ Excel'} ปิดและตรงกับบัญชีจริงแล้ว สลิปย้อนหลังจึงแนบได้อย่างเดียว ถ้ายังไม่รู้ว่ารวมอยู่ในรายการไหน กดยกเลิกเพื่อเก็บไว้ในกลุ่มรอตรวจสอบก่อน · ถ้ารายจ่ายนี้ตกหล่นจาก Excel จริง ให้เลื่อนวันล็อกยอดในหน้าตั้งค่า</span></div></div>` : opt('new', '<b>เป็นคนละรายการ บันทึกเป็นรายการใหม่</b> <span class="chip warn">ยอดคงเหลือจะลดลง ' + f2(slip.amount) + '</span>', cur?.kind === 'new')}${opt('skip', '<b>ข้ามสลิปใบนี้ ไม่บันทึก</b>', cur?.kind === 'skip')}</div>
    <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="confirm">ยืนยัน</button></div>`, {
     noFocus: true,
     acts: {
@@ -509,13 +511,14 @@ function pwModal() {
 }
 
 // ---------- actions ----------
-const VIEW_ACTS = new Set(['prev', 'next', 'period', 'msel', 'ftype', 'freview', 'frecent', 'review', 'cycmore']);
+const VIEW_ACTS = new Set(['prev', 'next', 'period', 'msel', 'ftype', 'freview', 'frecent', 'frecent-go', 'review', 'cycmore']);
 const stepMonth = n => { S.txShow = 300; if (S.period === 'year') { S.year += n; return; } let m = S.month + n; if (m < 0) { m = 11; S.year--; } if (m > 11) { m = 0; S.year++; } S.month = m; };
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
   period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
   review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true, src: '', recent: false }; },
   ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; if (S.f.review) S.f.recent = false; },
+  'frecent-go'() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: false, src: '', recent: true }; S.txShow = 300; },
   frecent() { S.f.recent = !S.f.recent; if (S.f.recent) S.f.review = false; S.txShow = 300; }, cycmore() { S.cycMore = true; },
   vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
@@ -537,7 +540,7 @@ const ACT = {
   'set-save'() {
     const g = id => $('#' + id).value.trim(), op = parseAmount(g('s-opening'));
     setSettings({ company: g('s-company') || '2NK', dept: g('s-dept'), requester: g('s-requester'), reason: g('s-reason'), signers: [0, 1, 2].map(i => g('s-sign' + i)).filter(Boolean),
-      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening, bulkCat: $('#s-bulk').value,
+      quick: g('s-quick').split(',').map(parseAmount).filter(x => x > 0).slice(0, 6), opening: Number.isFinite(op) ? op : DB.settings.opening, bulkCat: $('#s-bulk').value, lockDate: $('#s-lock').value || '',
       accounts: g('s-acct').replace(/\D/g, '') ? [{ d: g('s-acct').replace(/\D/g, ''), n: g('s-acctname') }] : [] });
     toast('บันทึกการตั้งค่าแล้ว');
   },

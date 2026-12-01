@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1201a';
-import { match } from './match.js?v=1201a';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1201a';
+import { DB, view, revision } from './store.js?v=1201b';
+import { match } from './match.js?v=1201b';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1201b';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -283,7 +283,7 @@ export function decide(slip, claimed = new Map(), batch = []) {
   const list = []; for (let k = -3; k <= 3; k++) { const day = I.byDate.get(addDays(slip.date, k)); if (day) list.push(...day); }
   if (batch.some(b => b !== slip && b.imgId !== slip.imgId && ((b.hash === slip.hash) || (slip.ref && b.ref === slip.ref)) && batch.indexOf(b) < batch.indexOf(slip))) return { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' };
   if (!(slip.amount > 0)) return { kind: 'new', why: '' };
-  const at = slip.time ? slip.date + ' ' + slip.time : '', sure = !!slip.cat && slip.catScore >= 0.8;
+  const at = slip.time ? slip.date + ' ' + slip.time : '', sure = !!slip.cat && slip.catScore >= 0.8, closed = slip.type === 'o' && isClosed(slip.date);
   const cands = [];
   for (const t of list) {
     if (t.t !== slip.type || (catById.get(t.c)?.type === 'wd' && slip.type === 'o')) continue;
@@ -302,28 +302,31 @@ export function decide(slip, claimed = new Map(), batch = []) {
     }
   }
   if (!cands.length) {
-    // Dates already covered by the imported books: a slip with no matching entry is more likely part of an existing
-    // entry than a new expense, so never add it silently.
-    // The last imported day itself is NOT covered: the books stop part-way through it, so later slips that day are new.
-    if (slip.type === 'o' && slip.date < lastImported()) {
-      const day = (I.byDate.get(slip.date) || []).filter(t => t.t === 'o' && catById.get(t.c)?.type !== 'wd').map(t => ({ t, dd: 0, part: true, loose: true })).sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat));
-      return { kind: 'ask', cands: day.slice(0, 14), covered: true, why: 'สลิปนี้ลงวันที่ก่อนวันสุดท้ายที่นำเข้าจาก Excel และไม่พบรายการที่ยอดตรงกัน อาจรวมอยู่ในรายการอื่นของวันนั้น หรือเป็นรายการที่ยังไม่เคยลง' };
-    }
+    // Reconciled period: a slip with no exact match is part of some existing entry, so it waits for a person and is
+    // never added as a new expense. (The last imported day itself is open: the books stop part-way through it.)
+    if (closed) return { kind: 'ask', cands: roomFor(slip, claimed), covered: true, locked: true, why: 'สลิปนี้อยู่ในช่วงที่ยอดปิดแล้ว และไม่พบรายการที่ยอดตรงกัน น่าจะรวมอยู่ในรายการใดรายการหนึ่งของวันนั้น' };
     return { kind: 'new', why: '' };
   }
+  // An exact amount on the day or a day away is better evidence than "would fit inside a larger total".
+  if (cands.some(c => !c.sub && c.dd <= 1)) for (let i = cands.length - 1; i >= 0; i--) if (cands[i].sub) cands.splice(i, 1);
   cands.sort((a, b) => a.dd - b.dd || (a.part - b.part));
   const twin = cands.find(c => c.twin);
-  if (twin) return { kind: 'ask', cands, twin: true, why: 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ' };
+  if (twin) return { kind: 'ask', cands, twin: true, locked: closed, why: 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ' };
   const dayAll = cands.filter(c => c.dd === 0), sameDay = dayAll.filter(c => !c.part);
-  const conflict = c => slip.cat && slip.catScore >= 0.8 && c.t.c !== slip.cat;
+  // In the reconciled period the amount and the day are facts while the memo's category is only a guess,
+  // so a category mismatch does not stand in the way of a unique match there.
+  const conflict = c => !closed && slip.cat && slip.catScore >= 0.8 && c.t.c !== slip.cat;
   if (!slip.dateGuess && sameDay.length === 1 && dayAll.length === 1 && !conflict(sameDay[0])) return { kind: 'attach', target: sameDay[0].t, cands, why: 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว' };
   if (!slip.dateGuess && dayAll.length === 1 && dayAll[0].part && !conflict(dayAll[0])) return { kind: 'attach', target: dayAll[0].t, cands, part: true, why: dayAll[0].sub ? 'วันและหมวดตรงกับรายการที่บันทึกไว้ และยอดรวมอยู่ในรายการนั้นได้' : 'ยอดและวันที่ตรงกับยอดย่อยของรายการที่บันทึกไว้แล้ว' };
   const pref = sure && !slip.dateGuess ? dayAll.filter(c => c.t.c === slip.cat && !c.sub) : []; // several matches that day: the memo's category decides
   if (pref.length === 1) return { kind: 'attach', target: pref[0].t, cands, part: pref[0].part, why: 'ยอด วันที่ และหมวดตรงกับรายการที่บันทึกไว้แล้ว' };
+  // Paid a day after it was booked (daily wages are): one exact amount a day away, nothing on the day itself.
+  const d1 = cands.filter(c => c.dd === 1);
+  if (closed && !slip.dateGuess && !dayAll.length && d1.length === 1 && !d1[0].part && !(sure && d1[0].t.c !== slip.cat)) return { kind: 'attach', target: d1[0].t, cands, why: 'ยอดตรงกับรายการที่ลงไว้ต่างกัน 1 วัน และไม่มีรายการอื่นที่ยอดตรง' };
   const why = dayAll.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
     : sameDay.length === 1 ? 'ยอดและวันที่ตรงกัน แต่หมวดจากโน้ตไม่ตรงกับรายการเดิม'
       : cands[0].part ? 'ยอดนี้ตรงกับยอดย่อยในหมายเหตุของรายการเดิม' : slip.dateGuess ? 'ยอดตรงกับรายการเดิม แต่อ่านวันที่จากสลิปไม่ได้' : 'ยอดตรงกับรายการเดิม แต่วันที่ต่างกัน';
-  return { kind: 'ask', cands, why };
+  return { kind: 'ask', cands, why, locked: closed };
 }
 // Which bank account paid? 'mine' = the company's account, 'other' = clearly another account (discard),
 // 'unsure' = could not read it or it is one digit off (ask the user), 'none' = no account configured yet.
@@ -347,9 +350,11 @@ export function accountStatus(slip, accounts) {
 }
 // One slip, several purposes: a memo like "Shipping 490 bg 210" whose numbers add up to the slip total
 // becomes one row per purpose, all pointing at the same slip image.
-const NUM = /^(\d[\d,]*(?:\.\d{1,2})?)(?:บาท|บ\.?|฿|\.-)?$/;
+// an amount, or a small sum written out: 264 · 1,425.50 · 56+61 · 1425-14
+const NUM = /^(\d[\d,]*(?:\.\d{1,2})?(?:[+\-]\d[\d,]*(?:\.\d{1,2})?)*)(?:บาท|บ\.?|฿|\.-)?$/;
+const numVal = w => { let v = 0; for (const m of w.match(NUM)[1].replace(/,/g, '').matchAll(/([+\-]?)(\d+(?:\.\d+)?)/g)) v += (m[1] === '-' ? -1 : 1) * parseFloat(m[2]); return round2(v); };
 function memoParts(memo) {
-  const words = String(memo).replace(/[=:]/g, ' ').split(/[\s,+;/&]+/).filter(Boolean), isNum = w => NUM.test(w), val = w => parseFloat(w.match(NUM)[1].replace(/,/g, ''));
+  const words = String(memo).replace(/[=:]/g, ' ').replace(/(\d)\s*([+\-])\s*(?=\d)/g, '$1$2').split(/[\s,;/&]+/).filter(w => w && !/^[+\-]+$/.test(w)), isNum = w => NUM.test(w), val = numVal;
   if (!words.some(isNum)) return { words, parts: null };
   const parts = [];
   if (isNum(words[0])) { let cur = null; for (const w of words) { if (isNum(w)) { cur = { label: '', amt: val(w) }; parts.push(cur); } else cur.label += (cur.label ? ' ' : '') + w; } } // "490 shipping 210 bg"
@@ -380,7 +385,7 @@ export function splitSlip(slip) {
   const rows = parts => parts.map((p, i) => ({ ...slip, multi: null, id: slip.id + '-' + (i + 1), imgId: slip.imgId || slip.id, amount: round2(p.amt), memo: p.label, split: { i: i + 1, n: parts.length, total: slip.amount }, problems: [...slip.problems], res: undefined, dec: undefined, choice: undefined }));
   const { words, parts } = memoParts(slip.memo);
   if (parts) {
-    if (parts.length < 2 || parts.some(p => !p.label || !/[A-Za-zก-๙]/.test(p.label))) return [slip];
+    if (parts.length < 2 || parts.some(p => !p.label || !/[A-Za-zก-๙]/.test(p.label) || (p.amt != null && !(p.amt > 0)))) return [slip];
     const missing = parts.filter(p => p.amt == null), sum = parts.reduce((s, p) => s + (p.amt || 0), 0);
     if (!missing.length && Math.abs(sum - slip.amount) < 0.005) return rows(parts);
     if (missing.length === 1 && slip.amount - sum > 0.004) { missing[0].amt = round2(slip.amount - sum); return rows(parts); }
@@ -399,6 +404,21 @@ export function splitSlip(slip) {
 // Last date covered by the imported books (cached per data revision).
 let liRev = -1, liDate = '';
 function lastImported() { if (liRev !== revision()) { liRev = revision(); liDate = ''; for (const t of view().list) if (t.src === 'excel' && t.d > liDate) liDate = t.d; } return liDate; }
+// Books that are already reconciled: everything up to the lock date set in Settings, and in any case everything
+// before the last day of the Excel import. A slip dated in there documents an existing entry; it can be attached
+// to one, never added as a new expense.
+export const beforeImport = date => date < lastImported();
+export const isClosed = date => (!!DB.settings.lockDate && date <= DB.settings.lockDate) || beforeImport(date);
+// Entries of that day (and same-category ones a day either side) that still have room for this slip.
+function roomFor(slip, claimed) {
+  const { catById } = view(), I = index(), out = [];
+  for (const k of [0, -1, 1]) for (const t of I.byDate.get(addDays(slip.date, k)) || []) {
+    if (t.t !== 'o' || catById.get(t.c)?.type === 'wd' || (k && t.c !== slip.cat)) continue;
+    const used = (t.s || []).reduce((s, x) => s + (x.amt || 0), 0) + (claimed.get(t.id) || []).reduce((s, x) => s + x, 0);
+    if (used + slip.amount <= t.a + 0.005) out.push({ t, dd: Math.abs(k), part: true, loose: true });
+  }
+  return out.sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat) || a.dd - b.dd).slice(0, 14);
+}
 export function categorize(slip) {
   if (slip.bulk && !slip.memo) { // a group transfer: the saved group's name says what it is (e.g. "รายวัน 1")
     const g = slip.bulk.name ? match(slip.bulk.name, slip.amount, slip.type)[0] : null;

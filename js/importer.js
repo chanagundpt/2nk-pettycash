@@ -1,7 +1,7 @@
 // Import the existing "เงินออฟฟิส" workbook: every sheet named like "Nov_26(เงินออฟฟิส)".
 // Columns: A date, B category, C money in, D money out, E note. K4 = opening balance of that month.
-import { DB, view, putCat, putManyTx, setSettings } from './store.js?v=1201a';
-import { loadScript, round2, nz } from './util.js?v=1201a';
+import { DB, view, putCat, putManyTx, setSettings } from './store.js?v=1201b';
+import { loadScript, round2, nz } from './util.js?v=1201b';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const val = cell => {
@@ -83,6 +83,9 @@ export function applyImport(parsed) {
   }
   const fresh = !DB.tx.length;
   const added = putManyTx(parsed.rows.map(r => ({ id: r.id, d: r.d, o: r.o, c: idOf.get(nz(r.cat)), a: r.a, t: r.t, n: r.n, r: r.r, src: 'excel', ...(r.p.length ? { p: r.p } : {}) })));
-  if (fresh) setSettings({ opening: parsed.opening });
+  if (fresh) { // the imported books are reconciled up to the day before their last day (that last day may still be open)
+    const last = parsed.rows.reduce((m, r) => r.d > m ? r.d : m, ''), d = last ? new Date(last + 'T00:00:00') : null; if (d) d.setDate(d.getDate() - 1);
+    setSettings({ opening: parsed.opening, ...(d ? { lockDate: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') } : {}) });
+  }
   return { added, skipped: parsed.rows.length - added };
 }

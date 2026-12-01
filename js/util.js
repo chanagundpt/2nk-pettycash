@@ -1,5 +1,5 @@
 // Small shared helpers: formatting, dates (always 'YYYY-MM-DD' strings), ids, crypto, script loading.
-export const BUILD = '1201a'; // set by tools/stamp.py
+export const BUILD = '1201b'; // set by tools/stamp.py
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));

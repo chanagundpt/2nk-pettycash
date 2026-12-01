@@ -3,14 +3,14 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1201a';
-import { GH, Conflict, RateLimit } from './github.js?v=1201a';
-import { round2, uid, nz, debounce, today } from './util.js?v=1201a';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1201b';
+import { GH, Conflict, RateLimit } from './github.js?v=1201b';
+import { round2, uid, nz, debounce, today } from './util.js?v=1201b';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
   signers: ['ผู้ขอเบิก', 'ผู้ตรวจสอบ', 'ผู้อนุมัติ'], quick: [20000, 30000, 40000, 50000],
-  opening: 0, voucherGroup: false, accounts: [], bulkCat: '', u: 0, // accounts: [{d: visible digits on the slip, n: sender name}]
+  opening: 0, voucherGroup: false, accounts: [], bulkCat: '', lockDate: '', u: 0, // lockDate: books reconciled up to and including this day // accounts: [{d: visible digits on the slip, n: sender name}]
 };
 export const DB = { settings: { ...DEFAULT_SETTINGS }, cats: [], tx: [], learned: {} };
 export const sync = { state: 'local', at: 0, msg: '', pending: 0 };
