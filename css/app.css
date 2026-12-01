@@ -175,6 +175,10 @@ textarea.field{resize:vertical;min-height:70px}
 .form .two.three{grid-template-columns:1.1fr 1fr 1fr}
 .err{color:var(--bad);font-size:13px}
 .newver{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:96;background:var(--pri);color:var(--pri-ink);border:0;border-radius:99px;padding:9px 18px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.upbar{position:fixed;right:20px;bottom:20px;z-index:58;width:min(340px,calc(100% - 32px));background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.upbar b{display:block}.upbar .prog{height:8px}
+.updone{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:97;width:min(380px,calc(100% - 32px));background:var(--surface);border:1px solid var(--pri);border-radius:var(--r);box-shadow:0 14px 44px rgba(0,0,0,.28);padding:18px;display:flex;gap:12px;align-items:center}
+.updone>div:nth-child(2){flex:1;min-width:0}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:13px;z-index:95;max-width:92%;text-align:center}
 .viewer{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:12px}
 .viewer img{max-width:100%;max-height:calc(100% - 60px);object-fit:contain;border-radius:8px}
@@ -250,6 +254,8 @@ textarea.field{resize:vertical;min-height:70px}
   .stepper b{min-width:8em}
   .form .two,.form .two.three{grid-template-columns:1fr}
   .toast{bottom:86px}
+  .upbar{left:16px;right:16px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  .updone{flex-wrap:wrap}
   /* the two dates share the full width equally, each on one line */
   .range{flex:1 1 100%}
   .range .sub{flex:none}

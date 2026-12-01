@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1201c';
-import { GH, Conflict, RateLimit } from './github.js?v=1201c';
-import { round2, uid, nz, debounce, today } from './util.js?v=1201c';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1201d';
+import { GH, Conflict, RateLimit } from './github.js?v=1201d';
+import { round2, uid, nz, debounce, today } from './util.js?v=1201d';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   opening: 0, voucherGroup: false, accounts: [], bulkCat: '', lockDate: '', u: 0, // lockDate: books reconciled up to and including this day // accounts: [{d: visible digits on the slip, n: sender name}]
 };
 export const DB = { settings: { ...DEFAULT_SETTINGS }, cats: [], tx: [], learned: {} };
-export const sync = { state: 'local', at: 0, msg: '', pending: 0 };
+export const sync = { state: 'local', at: 0, msg: '', pending: 0, up: 0, upTotal: 0, other: null }; // up: slip pictures this device still has to send; other: {n, t, who} = another device's unsent pictures
 export const perm = { readOnly: false };
 
 let conn = null, gh = null, shas = {}, dirty = new Map(), pendingSlips = [], rev = 0, cache = null;
@@ -74,8 +74,21 @@ const mark = path => { dirty.set(path, (dirty.get(path) || 0) + 1); };
 // ---------- sync (serialised through one queue) ----------
 let chain = Promise.resolve();
 const queue = fn => (chain = chain.then(fn, fn));
-const setSync = (state, msg = '') => { const p = dirty.size + pendingSlips.length, same = sync.state === state && sync.msg === msg && sync.pending === p; sync.state = state; sync.msg = msg; sync.pending = p; if (state === 'idle') sync.at = Date.now(); if (!same) emit(); };
+const setSync = (state, msg = '') => { const p = dirty.size + pendingSlips.length, same = sync.state === state && sync.msg === msg && sync.pending === p; sync.state = state; sync.msg = msg; sync.pending = p; sync.up = pendingSlips.length; if (sync.up > sync.upTotal) sync.upTotal = sync.up; if (!sync.up) sync.upTotal = 0; if (state === 'idle') sync.at = Date.now(); if (!same) emit(); };
 const listTag = { etag: '' }; const remoteSubs = new Set();
+// Slip pictures travel separately from the entries, so another screen can see an entry before its picture has arrived.
+// The sending device therefore publishes how many pictures it still holds (data/uploading.json): at the start, every 20
+// pictures, and when it is done. Other screens show that number, and when it was last updated.
+const UP = 'data/uploading.json', doneSubs = new Set(); let upPosted = -1;
+export const onUploadsDone = fn => doneSubs.add(fn);
+const deviceId = (() => { try { let d = localStorage.getItem('pc.dev'); if (!d) { d = uid('d'); localStorage.setItem('pc.dev', d); } return d; } catch { return 'd0'; } })();
+const deviceName = () => /iPhone|iPad|Android/i.test(navigator.userAgent || '') ? 'มือถือ' : 'คอมพิวเตอร์';
+async function postUp(n) {
+  if (n === upPosted || (n > 0 && upPosted > 0 && Math.abs(upPosted - n) < 20)) return;
+  const put = () => gh.putText(conn.owner, conn.repo, UP, JSON.stringify({ id: deviceId, who: deviceName(), n, total: Math.max(n, sync.upTotal), t: Date.now() }), shas[UP], 'slip upload status');
+  try { shas[UP] = await put(); upPosted = n; }
+  catch (e) { if (e instanceof Conflict) { try { const got = await gh.getText(conn.owner, conn.repo, UP); if (got) shas[UP] = got.sha; else delete shas[UP]; shas[UP] = await put(); upPosted = n; } catch { } } } // best effort only
+}
 export const onRemoteChange = fn => remoteSubs.add(fn); // another device or tab changed the data
 
 export function pull() {
@@ -87,6 +100,11 @@ export function pull() {
       let changed = false;
       for (const f of files) {
         const path = 'data/' + f.name;
+        if (f.name === 'uploading.json' && shas[path] !== f.sha) { // another device's progress with its slip pictures
+          const got = await gh.getText(conn.owner, conn.repo, path); shas[path] = f.sha;
+          if (got) { try { const u = JSON.parse(got.text), was = sync.other; sync.other = u.id !== deviceId && u.n > 0 ? { n: u.n, total: Math.max(u.total || 0, u.n), t: u.t, who: u.who || 'อีกเครื่อง' } : null; if (u.id !== deviceId && was && !sync.other) doneSubs.forEach(fn => fn(u.who || 'อีกเครื่อง')); emit(); } catch { } }
+          continue;
+        }
         if (!/^(meta|tx-\d{4})\.json$/.test(f.name) || shas[path] === f.sha) continue;
         const got = await gh.getText(conn.owner, conn.repo, path);
         if (!got) continue;
@@ -120,6 +138,7 @@ export function flush() {
         }
       }
       // 2) slip images: any number can queue up; send a few per turn so saving and syncing are never blocked
+      const hadSlips = pendingSlips.length; if (hadSlips) await postUp(hadSlips);
       for (let k = 0; k < 4 && pendingSlips.length; k++) {
         const s = pendingSlips[0], blob = await idbGet('slips', s.id);
         if (blob) {
@@ -127,9 +146,10 @@ export function flush() {
           catch (e) { if (!(e instanceof Conflict)) throw e; } // already uploaded
           idbDel('slips', s.id).catch(() => { }); // uploaded: free this device's storage, it is fetched again on demand
         }
-        pendingSlips.shift(); saveCache();
+        pendingSlips.shift(); saveCache(); sync.up = pendingSlips.length; emit();
         if (pendingSlips.length > 20) await new Promise(r => setTimeout(r, 800)); // stay under GitHub's write pace
       }
+      if (hadSlips && !pendingSlips.length) { await postUp(0); doneSubs.forEach(fn => fn('')); }
       saveCache(); const more = dirty.size || pendingSlips.length;
       setSync(more ? 'saving' : 'idle', pendingSlips.length ? `กำลังส่งรูปสลิป เหลือ ${pendingSlips.length} รูป` : '');
       if (more) setTimeout(() => flush(), 50);
@@ -210,7 +230,7 @@ const urls = new Map();
 export async function addSlipBlob(id, blob, month) {
   await idbSet('slips', id, blob);
   const path = `slips/${month}/${id}.jpg`;
-  if (gh) { pendingSlips.push({ id, path }); saveCache(); }
+  if (gh) { pendingSlips.push({ id, path }); sync.up = pendingSlips.length; if (sync.up > sync.upTotal) sync.upTotal = sync.up; saveCache(); }
   return path;
 }
 export async function slipUrl(slip) {
@@ -220,7 +240,7 @@ export async function slipUrl(slip) {
     const bytes = await gh.getBytes(conn.owner, conn.repo, slip.p);
     if (bytes) blob = new Blob([bytes], { type: 'image/jpeg' }); // kept in memory for this visit only
   }
-  if (!blob) throw new Error('ยังโหลดรูปสลิปไม่ได้ (อาจยังอัปโหลดจากอีกเครื่องไม่เสร็จ)');
+  if (!blob) throw new Error(sync.other ? `รูปนี้ยังมาไม่ถึง: ${sync.other.who}ยังส่งรูปสลิปไม่ครบ เหลือประมาณ ${sync.other.n} รูป เปิดแอปบนเครื่องนั้นค้างไว้จนส่งครบ` : pendingSlips.some(p => p.id === slip.id) ? 'รูปนี้ยังรอส่งจากเครื่องนี้อยู่' : 'ยังไม่พบรูปสลิปนี้ในระบบ ถ้าเพิ่งอัปโหลดจากอีกเครื่อง ให้เปิดแอปบนเครื่องนั้นค้างไว้จนขึ้นว่าส่งรูปครบ');
   const u = URL.createObjectURL(blob); urls.set(slip.id, u); return u;
 }
 

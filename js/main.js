@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201c';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201c';
-import { GH } from './github.js?v=1201c';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201c';
-import { match } from './match.js?v=1201c';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201c';
-import { parseWorkbook, applyImport } from './importer.js?v=1201c';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201c';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201c';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201d';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201d';
+import { GH } from './github.js?v=1201d';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201d';
+import { match } from './match.js?v=1201d';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201d';
+import { parseWorkbook, applyImport } from './importer.js?v=1201d';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201d';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201d';
 
-import * as storeMod from './store.js?v=1201c';
-import * as viewsMod from './views.js?v=1201c';
-import * as slipMod from './slip.js?v=1201c';
+import * as storeMod from './store.js?v=1201d';
+import * as viewsMod from './views.js?v=1201d';
+import * as slipMod from './slip.js?v=1201d';
 
-import { idbGet, idbSet } from './idb.js?v=1201c';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201c';
-import * as animMod from './anim.js?v=1201c';
+import { idbGet, idbSet } from './idb.js?v=1201d';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201d';
+import * as animMod from './anim.js?v=1201d';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -84,6 +84,26 @@ function storeChanged() {
 }
 root.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { const a = document.activeElement; if (!(a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) render(); }, 0); });
 
+// ---------- slip pictures on their way to the server ----------
+// A bar while pictures are still being sent (from this device, or from another one), and a pop-up when all have arrived.
+// Both live outside the page so redraws never disturb them.
+let upSeen = 0;
+function upBar() {
+  let el = $('#upbar'); const mine = sync.up > 0, o = !mine && sync.other;
+  if (!mine && !o) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'upbar'; el.className = 'upbar'; el.setAttribute('role', 'status'); el.innerHTML = '<div><b></b><span class="sub"></span></div><div class="prog"><i></i></div>'; document.body.appendChild(el); }
+  const total = mine ? Math.max(sync.upTotal, sync.up) : o.total, left = mine ? sync.up : o.n, done = Math.max(0, total - left); if (mine) upSeen = Math.max(upSeen, total);
+  $('b', el).textContent = mine ? `กำลังส่งรูปสลิปขึ้นระบบ ${done} / ${total}` : `${o.who}กำลังส่งรูปสลิป ${done} / ${total}`;
+  $('.sub', el).textContent = mine ? 'เปิดแอปค้างไว้จนครบ รายการบันทึกแล้ว เหลือแต่รูป' : `อัปเดตล่าสุด ${new Date(o.t).toTimeString().slice(0, 5)} น. · รูปที่ยังมาไม่ถึงจะเปิดดูไม่ได้ชั่วคราว`;
+  $('.prog i', el).style.width = (total ? done / total * 100 : 0).toFixed(0) + '%';
+}
+function upDone(who) {
+  $('#upbar')?.remove(); const n = who ? 0 : upSeen; upSeen = 0; $('#updone')?.remove();
+  const el = document.createElement('div'); el.id = 'updone'; el.className = 'updone'; el.setAttribute('role', 'alertdialog');
+  el.innerHTML = `<div class="logo" style="border-radius:50%">${ic('check')}</div><div><b>${who ? esc(who) + 'ส่งรูปสลิปครบแล้ว' : 'ส่งรูปสลิปขึ้นระบบครบแล้ว' + (n ? ' ' + n + ' รูป' : '')}</b><div class="sub">${who ? 'เปิดดูสลิปจากเครื่องนี้ได้แล้ว' : 'เปิดดูได้จากทุกเครื่อง ปิดแอปได้'}</div></div><button class="btn pri sm">ตกลง</button>`;
+  el.querySelector('button').onclick = () => el.remove(); document.body.appendChild(el);
+}
+
 // ---------- login / first-time setup ----------
 function gate(html) { S.session = null; root.innerHTML = `<div class="gate"><form class="card form" id="gate" autocomplete="on">${html}</form></div>`; }
 function loginScreen(msg = '') {
@@ -144,6 +164,7 @@ async function start(sess) {
   const last = view().last; const t = today();
   S.year = +t.slice(0, 4); S.month = +t.slice(5, 7) - 1;
   if (last && last.d < t.slice(0, 7)) { S.year = +last.d.slice(0, 4); S.month = +last.d.slice(5, 7) - 1; }
+  storeMod.onUploadsDone(upDone); onChange(upBar);
   requestAnim(); // first view after the data arrived
   onChange(storeChanged); storeMod.onRemoteChange(() => toast('อัปเดตข้อมูลล่าสุดจากหน้าจออื่นแล้ว', 2500)); render();
 }
