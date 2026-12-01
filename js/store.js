@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1130b';
-import { GH, Conflict, RateLimit } from './github.js?v=1130b';
-import { round2, uid, nz, debounce, today } from './util.js?v=1130b';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1201a';
+import { GH, Conflict, RateLimit } from './github.js?v=1201a';
+import { round2, uid, nz, debounce, today } from './util.js?v=1201a';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -160,7 +160,8 @@ if (typeof window !== 'undefined') {
   } catch { }
   window.addEventListener('beforeunload', e => { if (gh && (dirty.size || pendingSlips.length)) { e.preventDefault(); e.returnValue = ''; } });
 }
-function changed(paths) { paths.forEach(mark); localDirty = true; bump(); if (gh) { setSync('saving'); flushSoon(); } }
+let nLocal = 0; export const localChanges = () => nLocal; // edits made on this screen (as opposed to data arriving from elsewhere)
+function changed(paths) { paths.forEach(mark); localDirty = true; nLocal++; bump(); if (gh) { setSync('saving'); flushSoon(); } }
 
 // ---------- mutations ----------
 const guard = () => { if (perm.readOnly) throw new Error('บัญชีนี้ดูได้อย่างเดียว'); };

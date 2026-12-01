@@ -1,19 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1130b';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1130b';
-import { GH } from './github.js?v=1130b';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1130b';
-import { match } from './match.js?v=1130b';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1130b';
-import { parseWorkbook, applyImport } from './importer.js?v=1130b';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1130b';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1130b';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201a';
+import { GH } from './github.js?v=1201a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201a';
+import { match } from './match.js?v=1201a';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount } from './slip.js?v=1201a';
+import { parseWorkbook, applyImport } from './importer.js?v=1201a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201a';
 
-import * as storeMod from './store.js?v=1130b';
-import * as viewsMod from './views.js?v=1130b';
-import * as slipMod from './slip.js?v=1130b';
+import * as storeMod from './store.js?v=1201a';
+import * as viewsMod from './views.js?v=1201a';
+import * as slipMod from './slip.js?v=1201a';
 
-import { idbGet, idbSet } from './idb.js?v=1130b';
+import { idbGet, idbSet } from './idb.js?v=1201a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201a';
+import * as animMod from './anim.js?v=1201a';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -45,16 +47,17 @@ function viewer(urls, i = 0, opts = {}) {
 }
 
 // ---------- render ----------
-let lastPage = '', pendingRender = false;
+let lastPage = '', pendingRender = false, deferT = 0, seenLocal = 0;
 function render() {
   if (!S.session) return;
   const main = $('#main'), sc = main && lastPage === S.page ? main.scrollTop : 0;
   const act = document.activeElement, keep = act && root.contains(act) && act.id ? { id: act.id, pos: act.selectionStart } : null;
   document.body.classList.toggle('ro', perm.readOnly);
-  root.innerHTML = renderApp(); lastPage = S.page; pendingRender = false;
+  root.innerHTML = renderApp(); lastPage = S.page; pendingRender = false; seenLocal = storeMod.localChanges(); clearTimeout(deferT);
   if (sc) $('#main').scrollTop = sc;
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.pos, keep.pos); } catch { } } }
   drawPop();
+  afterRender(root, false); // motion only; decides by itself whether this redraw was asked for by the user
 }
 function drawPop() {
   let el = $('#vpop');
@@ -74,6 +77,9 @@ function storeChanged() {
   if (a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { // don't wipe what the user is typing
     pendingRender = true; const dot = $$('.syncdot'); dot.forEach(d => d.className = 'syncdot ' + sync.state); return;
   }
+  // A background redraw (sync, status) must not cut an entrance that is still playing: let it finish first.
+  // The user's own edits are never held back.
+  if (animating() && storeMod.localChanges() === seenLocal) { clearTimeout(deferT); deferT = setTimeout(() => requestAnimationFrame(render), animEndsIn() + 60); return; }
   requestAnimationFrame(render);
 }
 root.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { const a = document.activeElement; if (!(a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) render(); }, 0); });
@@ -138,6 +144,7 @@ async function start(sess) {
   const last = view().last; const t = today();
   S.year = +t.slice(0, 4); S.month = +t.slice(5, 7) - 1;
   if (last && last.d < t.slice(0, 7)) { S.year = +last.d.slice(0, 4); S.month = +last.d.slice(5, 7) - 1; }
+  requestAnim(); // first view after the data arrived
   onChange(storeChanged); storeMod.onRemoteChange(() => toast('อัปเดตข้อมูลล่าสุดจากหน้าจออื่นแล้ว', 2500)); render();
 }
 async function boot() {
@@ -502,6 +509,7 @@ function pwModal() {
 }
 
 // ---------- actions ----------
+const VIEW_ACTS = new Set(['prev', 'next', 'period', 'msel', 'ftype', 'freview', 'frecent', 'review', 'cycmore']);
 const stepMonth = n => { S.txShow = 300; if (S.period === 'year') { S.year += n; return; } let m = S.month + n; if (m < 0) { m = 11; S.year--; } if (m > 11) { m = 0; S.year++; } S.month = m; };
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
@@ -537,7 +545,7 @@ const ACT = {
   backup() { download(new Blob([JSON.stringify(exportBackup())], { type: 'application/json' }), `2nk-pettycash-backup-${today()}.json`); return false; },
   restore() { const el = $('#pick-json'); el.value = ''; el.click(); return false; },
   'sync-now'() { pull().then(flush).then(() => toast(sync.state === 'idle' ? 'ซิงก์เรียบร้อย' : 'ซิงก์ไม่สำเร็จ: ' + sync.msg)); return false; },
-  mode(el) { applyMode(el.dataset.v); },
+  mode(el) { easeTheme(); applyMode(el.dataset.v); $$('[data-act=mode]').forEach(b => b.setAttribute('aria-pressed', b === el)); return false; }, // no redraw: the surfaces ease to the new colours
   logout() { logout(); location.reload(); return false; },
   'user-new'() { userModal(); return false; }, 'pw-change'() { pwModal(); return false; },
   'user-del'(el) { if (el.dataset.armed) { S.authCfg.users = S.authCfg.users.filter(u => u.u !== el.dataset.v); publishAuth().then(() => toast('ลบผู้ใช้แล้ว')); } else { el.dataset.armed = 1; el.textContent = 'ยืนยันลบ'; } return false; },
@@ -554,8 +562,9 @@ document.addEventListener('click', e => {
   }
   if (!S.session) return;
   const act = e.target.closest('[data-go],[data-act]'); if (!act) return;
-  if (act.dataset.go) { S.page = act.dataset.go; render(); $('#main').scrollTop = 0; return; }
+  if (act.dataset.go) { S.page = act.dataset.go; requestAnim(); render(); $('#main').scrollTop = 0; return; }
   const fn = ACT[act.dataset.act]; if (!fn) return;
+  if (VIEW_ACTS.has(act.dataset.act)) requestAnim(); // the user changed page, month, period or filter
   try { if (fn(act) !== false) render(); } catch (err) { fail(err); }
 });
 document.addEventListener('keydown', e => {
@@ -575,9 +584,9 @@ document.addEventListener('change', e => {
   if (t.id === 'pick-xlsx') { if (t.files[0]) importXlsx(t.files[0]); return; }
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
   if (M && layer.contains(t)) return M.onChange?.(t);
-  if (t.id === 'fcat') { S.f.cat = t.value; render(); }
-  else if (t.id === 'fsrc') { S.f.src = t.value; S.txShow = 300; render(); }
-  else if (t.id === 'r-from' || t.id === 'r-to') { const v = t.value; if (v) { if (t.id === 'r-from') { S.from = v; if (S.to < v) S.to = v; } else { S.to = v; if (S.from > v) S.from = v; } render(); } }
+  if (t.id === 'fcat') { S.f.cat = t.value; requestAnim(); render(); }
+  else if (t.id === 'fsrc') { S.f.src = t.value; S.txShow = 300; requestAnim(); render(); }
+  else if (t.id === 'r-from' || t.id === 'r-to') { const v = t.value; if (v) { if (t.id === 'r-from') { S.from = v; if (S.to < v) S.to = v; } else { S.to = v; if (S.from > v) S.from = v; } requestAnim(); render(); } }
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
     const s = S.slips.find(x => x.id === t.closest('[data-slip]').dataset.slip); if (!s) return; const f = t.dataset.sf;
@@ -615,5 +624,5 @@ async function checkBuild() {
   } catch { }
 }
 setInterval(checkBuild, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
-window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod }; // build id, visible from the console when reporting a problem
+window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod, anim: animMod }; // build id, visible from the console when reporting a problem
 boot().then(checkBuild).catch(fail);

@@ -10,7 +10,7 @@ for f in sorted((root / 'js').glob('*.js')):
     f.write_text(t, encoding='utf-8')
 h = root / 'index.html'; t = h.read_text(encoding='utf-8')
 t = re.sub(r'src="js/main\.js(\?v=[^"]*)?"', 'src="js/main.js?v=' + build + '"', t)
-t = re.sub(r'href="css/app\.css(\?v=[^"]*)?"', 'href="css/app.css?v=' + build + '"', t)
+t = re.sub(r'href="css/(app|anim)\.css(\?v=[^"]*)?"', lambda m: 'href="css/' + m.group(1) + '.css?v=' + build + '"', t)
 h.write_text(t, encoding='utf-8')
 (root / 'version.json').write_text(json.dumps({'build': build}) + '\n')
 print('stamped', build)

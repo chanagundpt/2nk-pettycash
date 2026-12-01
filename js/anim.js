@@ -1,0 +1,92 @@
+// Motion layer. It never changes what is shown, only how it arrives.
+// Rules it follows:
+//  - plays on the first data load and when the user changes page / month / period / filter (requestAnim()),
+//    never on saves, background sync or routine redraws
+//  - is skipped entirely when the user asked for reduced motion
+//  - removes its classes about 3.2 s later so everything rests in its normal state
+const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+export const motionOff = () => !mq || mq.matches;
+
+const HOLD = 15000, LIFE = 3200, MAX = 48, STEP_CAP = 12;
+let want = 0, until = 0, cleanT = 0, lastBadge = null;
+
+export const requestAnim = () => { want = Date.now(); };          // the user just asked for a different view
+export const animating = () => Date.now() < until;                // redraws that are not user actions wait for this
+export const animEndsIn = () => Math.max(0, until - Date.now());
+
+// Call after every redraw. `loading` = the view is still a placeholder; the request is kept (up to 15 s) for the real one.
+export function afterRender(root, loading) {
+  bumpBadge(root);
+  if (motionOff()) { want = 0; return; }
+  if (!want || loading) return;
+  if (Date.now() - want > HOLD) { want = 0; return; }
+  want = 0; play(root);
+}
+
+const shown = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+
+function play(root) {
+  const page = root.querySelector('.page'); if (!page) return;
+  // 1. reveal — whole blocks first, then rows, 48 at most, in reading order
+  const blocks = [...page.querySelectorAll('.alert,.card')].filter(shown);
+  const rows = [...page.querySelectorAll('.step,.hb > div,.tbl tbody tr,.li,.sr,.dropgrid figure')].filter(shown);
+  const pick = new Set(blocks.slice(0, MAX)); for (const r of rows) { if (pick.size >= MAX) break; pick.add(r); }
+  [...page.querySelectorAll('.alert,.card,.step,.hb > div,.tbl tbody tr,.li,.sr,.dropgrid figure')].filter(el => pick.has(el))
+    .forEach((el, i) => { el.style.setProperty('--mo-i', Math.min(i, STEP_CAP)); el.classList.add('mo-rv'); });
+  // 3. bars
+  page.querySelectorAll('.hb .b i,.meter i').forEach((el, i) => { el.style.setProperty('--mo-i', Math.min(i, 16)); el.classList.add('mo-gx'); });
+  page.querySelectorAll('.bars .col i').forEach((el, i) => { el.style.setProperty('--mo-i', Math.min(i, 24)); el.classList.add('mo-gy'); });
+  // 2. numbers in the summary boxes
+  page.querySelectorAll('.kpi .v,.hero .big').forEach(el => countUp(el)); // not forEach(countUp): that would pass the index as the delay
+  until = Date.now() + LIFE; clearTimeout(cleanT); cleanT = setTimeout(() => settle(root), LIFE);
+}
+function settle(root) {
+  until = 0;
+  root.querySelectorAll('.mo-rv,.mo-gx,.mo-gy').forEach(el => { el.classList.remove('mo-rv', 'mo-gx', 'mo-gy'); el.style.removeProperty('--mo-i'); });
+}
+
+// ---- 2. count-up ----
+// Works on the text as written: every number in it runs from 0 to its value, everything else (currency sign,
+// units, "/", "%", trailing words) is left exactly where it is. The last frame is always the original text.
+const NUM = /\d[\d,]*(?:\.\d+)?/g;
+const easeOutQuart = p => 1 - Math.pow(1 - p, 4);
+export function frameText(final, p) {
+  return final.replace(NUM, tok => {
+    const v = parseFloat(tok.replace(/,/g, '')); if (!(v > 0)) return tok;                    // zeros do not run
+    const dec = (tok.split('.')[1] || '').length;
+    return (v * p).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: tok.includes(',') });
+  });
+}
+export function countUp(el, delay = 250, dur = 1600) {
+  if (el.children.length) return;                                                             // plain text only
+  const final = el.textContent; const nums = final.match(NUM);
+  if (!nums || !nums.some(t => parseFloat(t.replace(/,/g, '')) > 0)) return;
+  let done = false; const finish = () => { if (done) return; done = true; if (el.isConnected) { el.textContent = final; el.removeAttribute('aria-label'); } };
+  el.setAttribute('aria-label', final);                                                       // assistive tech hears the real value, not the run
+  el.textContent = frameText(final, 0);
+  const t0 = performance.now() + delay;
+  const tick = now => {
+    if (done) return; if (!el.isConnected) { done = true; return; }                           // the view was redrawn: nothing left to animate
+    const p = (now - t0) / dur;
+    if (p >= 1) return finish();
+    if (p > 0) el.textContent = frameText(final, easeOutQuart(p));
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  setTimeout(finish, delay + dur + 120);                                                      // the browser may pause frames in the background; the value still lands
+}
+
+// ---- 7. badge ----
+function bumpBadge(root) {
+  const el = root.querySelector('.nav .badge'), cur = el ? el.textContent.trim() : '';
+  if (el && lastBadge !== null && cur !== lastBadge && !motionOff()) el.classList.add('mo-bump');
+  lastBadge = cur;
+}
+
+// ---- 8. light / dark ----
+let themeT = 0;
+export function easeTheme() {
+  if (motionOff()) return; const h = document.documentElement;
+  h.classList.add('mo-theming'); clearTimeout(themeT); themeT = setTimeout(() => h.classList.remove('mo-theming'), 480);
+}
+if (typeof matchMedia === 'function') { try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', easeTheme); } catch { } }
