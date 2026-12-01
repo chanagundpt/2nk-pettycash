@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js?v=1201b';
-import { match, level } from './match.js?v=1201b';
-import { isClosed, beforeImport } from './slip.js?v=1201b';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1201b';
-import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1201b';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty } from './store.js?v=1201c';
+import { match, level } from './match.js?v=1201c';
+import { isClosed, beforeImport } from './slip.js?v=1201c';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1201c';
+import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1201c';
 
 const now = today();
 export const S = {
@@ -34,7 +34,7 @@ const periodPred = () => S.period === 'range' ? (initRange(), inRange) : S.perio
 const periodBar = () => {
   const rg = S.period === 'range', yr = S.period === 'year'; if (rg) initRange();
   return `<div class="row"><div class="pills"><button data-act="period" data-v="month" aria-pressed="${!yr && !rg}">รายเดือน</button><button data-act="period" data-v="year" aria-pressed="${yr}">รายปี</button><button data-act="period" data-v="range" aria-pressed="${rg}">กำหนดเอง</button></div>
-    ${rg ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><input class="field auto" type="date" id="r-from" value="${S.from}" max="${S.to}" aria-label="ตั้งแต่วันที่"><span class="sub">ถึง</span><input class="field auto" type="date" id="r-to" value="${S.to}" min="${S.from}" aria-label="ถึงวันที่"></div>` : stepper()}</div>`;
+    ${rg ? `<div class="row range" style="gap:6px;flex-wrap:nowrap"><input class="field auto" type="date" id="r-from" value="${S.from}" max="${S.to}" aria-label="ตั้งแต่วันที่"><span class="sub">ถึง</span><input class="field auto" type="date" id="r-to" value="${S.to}" min="${S.from}" aria-label="ถึงวันที่"></div>` : stepper()}</div>`;
 };
 const stepper = () => `<div class="stepper"><button data-act="prev" aria-label="ก่อนหน้า">${ic('l')}</button><b>${label()}</b><button data-act="next" aria-label="ถัดไป">${ic('r')}</button></div>`;
 export const catOptions = (sel, type) => view().cats.filter(c => !type || (type === 'o' ? c.type === 'out' : c.type !== 'out')).map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -108,9 +108,9 @@ const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms
 function txTable(rows, showSrc) {
   let last = ''; const tag = t => showSrc ? `<div class="note"><span class="chip ${t.src === 'excel' ? 'mute' : ''}">${SRC[t.src] || t.src}</span>${addedAt(t)}</div>` : '';
   return `<div class="scroll"><table class="tbl resp"><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th class="r">สลิป</th></tr></thead><tbody>
-  ${rows.map(t => `<tr class="click" data-act="edit" data-v="${t.id}"><td class="num" style="white-space:nowrap">${dS(t.d)}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
+  ${rows.map(t => `<tr class="click" data-act="edit" data-v="${t.id}"><td class="num" style="white-space:nowrap">${dS(t.d)}${t._tm ? `<div class="note">${t._tm} น.</div>` : ''}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
     <td class="note">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td class="r">${slipBtn(t)}</td></tr>`).join('')}</tbody></table></div>
-  <div class="list">${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li" data-act="edit" data-v="${t.id}"><div><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
+  <div class="list">${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li" data-act="edit" data-v="${t.id}"><div><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">${t._tm ? t._tm + ' น. · ' : ''}เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
 }
 function vTx() {
   const f = S.f, q = nz(f.q), v = view();

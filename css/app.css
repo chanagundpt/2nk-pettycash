@@ -131,7 +131,8 @@ h2{font-size:16px;margin:0;font-weight:600}
 .in{color:var(--c-in);font-weight:600}.out{font-weight:600}
 .field{border:1px solid var(--line);background:var(--surface);border-radius:var(--rs);padding:7px 10px;min-width:0;width:100%;max-width:100%}
 input[type=date].field{-webkit-appearance:none;appearance:none;min-height:36px}
-#r-from,#r-to{flex:1 1 0;min-width:0;width:auto}
+#r-from,#r-to{flex:1 1 0;min-width:0;width:auto;white-space:nowrap;text-align:center}
+#r-from::-webkit-date-and-time-value,#r-to::-webkit-date-and-time-value{white-space:nowrap;text-align:center}
 .field.auto{width:auto}
 textarea.field{resize:vertical;min-height:70px}
 .list{display:none}
@@ -171,6 +172,7 @@ textarea.field{resize:vertical;min-height:70px}
 .modal.wide{width:min(720px,100%)}
 .form{display:flex;flex-direction:column;gap:12px}
 .form .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form .two.three{grid-template-columns:1.1fr 1fr 1fr}
 .err{color:var(--bad);font-size:13px}
 .newver{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:96;background:var(--pri);color:var(--pri-ink);border:0;border-radius:99px;padding:9px 18px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:13px;z-index:95;max-width:92%;text-align:center}
@@ -246,8 +248,12 @@ textarea.field{resize:vertical;min-height:70px}
   .sr .f{grid-template-columns:1fr 1fr}
   .vwrap{padding:10px}
   .stepper b{min-width:8em}
-  .form .two{grid-template-columns:1fr}
+  .form .two,.form .two.three{grid-template-columns:1fr}
   .toast{bottom:86px}
+  /* the two dates share the full width equally, each on one line */
+  .range{flex:1 1 100%}
+  .range .sub{flex:none}
+  #r-from,#r-to{padding-left:6px;padding-right:6px;height:44px}
 }
 .ro [data-w]{display:none!important}
 @media (prefers-reduced-motion:no-preference){.meter i,.hb .b i,.col i{transition:all .3s ease}}

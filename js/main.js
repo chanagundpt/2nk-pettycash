@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201b';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201b';
-import { GH } from './github.js?v=1201b';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201b';
-import { match } from './match.js?v=1201b';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201b';
-import { parseWorkbook, applyImport } from './importer.js?v=1201b';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201b';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201b';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201c';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201c';
+import { GH } from './github.js?v=1201c';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201c';
+import { match } from './match.js?v=1201c';
+import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201c';
+import { parseWorkbook, applyImport } from './importer.js?v=1201c';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201c';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201c';
 
-import * as storeMod from './store.js?v=1201b';
-import * as viewsMod from './views.js?v=1201b';
-import * as slipMod from './slip.js?v=1201b';
+import * as storeMod from './store.js?v=1201c';
+import * as viewsMod from './views.js?v=1201c';
+import * as slipMod from './slip.js?v=1201c';
 
-import { idbGet, idbSet } from './idb.js?v=1201b';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201b';
-import * as animMod from './anim.js?v=1201b';
+import { idbGet, idbSet } from './idb.js?v=1201c';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201c';
+import * as animMod from './anim.js?v=1201c';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -164,7 +164,7 @@ function txModal(id, preset = {}) {
   openModal(`<h2>${t ? 'แก้ไขรายการ' : 'บันทึกรายการ'}</h2>
    ${t?.r ? `<div class="alert">${ic('warn')}<div><b>ต้องตรวจสอบ</b><span class="sub">${esc(t.r)}</span></div><button class="btn sm" data-m="ok" data-w>ยืนยันว่าถูกต้อง</button></div>` : ''}
    <div class="form"><div class="pills" style="align-self:flex-start"><button data-m="type" data-v="o" aria-pressed="${st.type === 'o'}">จ่ายออก</button><button data-m="type" data-v="i" aria-pressed="${st.type === 'i'}">รับเข้า</button></div>
-   <div class="two"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : ''}"></label></div>
+   <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label>เวลา (ไม่บังคับ ใช้เรียงลำดับในวัน)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : ''}"></label></div>
    <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || '')}"></label>
    <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c, st.type)}</select></label><div class="note" id="m-hint"></div>
    <div><div class="sub" style="margin-bottom:6px">สลิป</div><div class="thumbs" id="m-thumbs"></div></div>
@@ -185,7 +185,7 @@ function txModal(id, preset = {}) {
         try {
           const slips = [...st.slips];
           for (const q of st.added) slips.push({ id: q.id, ref: q.ref, h: q.hash, at: '', amt: a, p: await addSlipBlob(q.id, q.blob, ym(d)) });
-          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, src: t?.src || 'manual', ...(t ? {} : { r: '' }) });
+          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || 'manual', ...(t ? {} : { r: '' }) });
           if (st.catManual && n) learn(n, c);
           closeModal(); toast(t ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกรายการแล้ว'); flush();
         } catch (e) { err(e.message); }
@@ -420,7 +420,7 @@ function reviewNext() {
 function newCycleModal() {
   const v = view(), real = v.cycles.filter(c => !c.pre), cur = real[real.length - 1], s = DB.settings;
   openModal(`<h2>เบิกรอบใหม่${cur ? ' (รอบที่ ' + (cur.no + 1) + ')' : ''}</h2><div class="sub">${cur ? `ระบบจะปิดรอบที่ ${cur.no} และยกยอดคงเหลือ ${fmt(v.balance, 2)} ไปรอบใหม่ ใบเบิกของรอบที่ ${cur.no} จะพร้อมพิมพ์ทันที` : 'เริ่มรอบแรกของระบบ'}</div>
-   <div class="form"><div class="two"><label>วันที่เบิก<input class="field" type="date" id="n-date" value="${today()}"></label><label>ยอดที่เบิก<input class="field num" id="n-amt" inputmode="decimal" value="${cur?.wd || s.quick[0] || ''}"></label></div>
+   <div class="form"><div class="two"><label>วันที่เบิก<input class="field" type="date" id="n-date" value="${today()}"></label><label>เวลาที่เบิก<input class="field" type="time" id="n-time" value="${new Date().toTimeString().slice(0, 5)}"></label><label>ยอดที่เบิก<input class="field num" id="n-amt" inputmode="decimal" value="${cur?.wd || s.quick[0] || ''}"></label></div>
    <div class="row">${s.quick.map(q => `<button class="btn sm" data-m="amt" data-v="${q}">${q.toLocaleString()}</button>`).join('')}</div>
    <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="save">${cur ? 'ปิดรอบและเบิกใหม่' : 'เริ่มรอบแรก'}</button></div></div>`, {
     acts: {
@@ -428,7 +428,7 @@ function newCycleModal() {
       save() {
         const a = parseAmount($('#n-amt').value), d = $('#n-date').value; if (!(a > 0) || !d) { $('#m-err').textContent = 'กรอกวันที่และยอดเบิกให้ถูกต้อง'; return; }
         let wd = view().cats.find(c => c.type === 'wd'); if (!wd) wd = putCat({ name: 'เบิกเงินสดย่อย', type: 'wd', group: 'รายรับ' });
-        putTx({ d, a, c: wd.id, t: 'i', n: '', src: 'manual' }); closeModal(); S.page = 'cyc'; render(); toast('เปิดรอบใหม่แล้ว ใบเบิกของรอบก่อนพร้อมแล้ว'); flush();
+        putTx({ d, a, c: wd.id, t: 'i', n: '', tm: $('#n-time').value || '', src: 'manual' }); closeModal(); S.page = 'cyc'; render(); toast('เปิดรอบใหม่แล้ว ใบเบิกของรอบก่อนพร้อมแล้ว'); flush();
       },
     },
   });
