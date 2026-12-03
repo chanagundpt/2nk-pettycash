@@ -47,6 +47,9 @@ a{color:var(--pri-text)}
 .btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
 :root[data-mode="dark"] .btn.bad{color:#2a0905}
 .btn.ghost{border-style:dashed;color:var(--muted);background:none;font-weight:400}
+.sbx{display:inline-grid;grid-template-columns:auto auto;column-gap:4px;vertical-align:middle}
+.sbx>.add{padding-inline:8px}.sbx>.one{grid-column:1/-1}
+.sbx>.sz{visibility:hidden;height:0;min-height:0;padding-block:0;border-block-width:0;overflow:hidden;pointer-events:none}
 .btn.link{border:0;background:none;padding:4px 6px;color:var(--pri-text)}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 .nav .btn.pri{margin:0 0 10px;padding:10px}

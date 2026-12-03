@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1203c';
-import { match, level } from './match.js?v=1203c';
-import { isClosed, beforeImport } from './slip.js?v=1203c';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1203c';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1203c';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1203d';
+import { match, level } from './match.js?v=1203d';
+import { isClosed, beforeImport } from './slip.js?v=1203d';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1203d';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1203d';
 
 const now = today();
 export const S = {
@@ -101,9 +101,12 @@ function vHome() {
 }
 
 // ---------- transactions ----------
-const slipBtn = t => (t.s || []).length
-  ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)" style="padding-inline:8px;margin-left:4px">${ic('plus')}</button>`
-  : `<button class="btn sm ghost" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`;
+// The slip buttons of every row take the same room: an invisible copy of the widest case ("ดูสลิป 88" and the + button)
+// sets the two column widths, so "ดูสลิป", "ดูสลิป 4" and "แนบสลิป" all line up.
+const slipSizer = () => `<span class="btn sm sz" aria-hidden="true">${ic('slip')}ดูสลิป 88</span><span class="btn sm ghost sz add" aria-hidden="true">${ic('plus')}</span>`;
+const slipBtn = t => `<span class="sbx">${(t.s || []).length
+  ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
+  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${slipSizer()}</span>`;
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 function txTable(rows, showSrc) {

@@ -1,8 +1,8 @@
 // Login with username + password.
 // Each user entry holds the connection details (GitHub token, repo names) encrypted with that user's password,
 // so the public auth.json never contains a readable token. Wrong password = decryption fails = no access.
-import { encryptJSON, decryptJSON, ls } from './util.js?v=1203c';
-import { GH } from './github.js?v=1203c';
+import { encryptJSON, decryptJSON, ls } from './util.js?v=1203d';
+import { GH } from './github.js?v=1203d';
 
 const K_AUTH = 'pc.auth', K_SESS = 'pc.session';
 export const normUser = u => String(u || '').trim().toLowerCase();
