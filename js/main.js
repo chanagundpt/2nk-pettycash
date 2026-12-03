@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1203a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1203a';
-import { GH } from './github.js?v=1203a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1203a';
-import { match } from './match.js?v=1203a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1203a';
-import { parseWorkbook, applyImport } from './importer.js?v=1203a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1203a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1203a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1203b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1203b';
+import { GH } from './github.js?v=1203b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1203b';
+import { match } from './match.js?v=1203b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1203b';
+import { parseWorkbook, applyImport } from './importer.js?v=1203b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1203b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1203b';
 
-import * as storeMod from './store.js?v=1203a';
-import * as viewsMod from './views.js?v=1203a';
-import * as slipMod from './slip.js?v=1203a';
+import * as storeMod from './store.js?v=1203b';
+import * as viewsMod from './views.js?v=1203b';
+import * as slipMod from './slip.js?v=1203b';
 
-import { idbGet, idbSet } from './idb.js?v=1203a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1203a';
-import * as animMod from './anim.js?v=1203a';
+import { idbGet, idbSet } from './idb.js?v=1203b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1203b';
+import * as animMod from './anim.js?v=1203b';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -364,7 +364,9 @@ async function handleSlipFiles(files) {
   fileQueue.push(...files);
   if (S.busy) { S.busy.total += files.length; render(); return; } // a batch is already running: just join it
   const par = Math.min(readerCount(), fileQueue.length);
-  S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; render(); let lastDraw = Date.now();
+  S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; S.slipTab = null; render();
+  // While reading, only the progress moves; the slips are shown when every one of them has been read.
+  const tick = () => { const p = Math.floor(S.busy.done / S.busy.total * 100), bar = $('#slip-busy .prog i'); if (!bar) return; bar.style.width = p + '%'; $('#slip-pct').textContent = p + '%'; $('#slip-count').textContent = `อ่านแล้ว ${S.busy.done} จาก ${S.busy.total} ใบ`; };
   const one = async f => {
     try {
       const slip = await processFile(f, null, DB.settings.accounts);
@@ -373,17 +375,14 @@ async function handleSlipFiles(files) {
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
     S.busy.done++;
-    try { // one bad picture must never stall the rest of the batch
-      if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { redecide(); render(); lastDraw = Date.now(); } // big batches: re-match and redraw sparingly
-      else { const bar = $('.prog i'); if (bar) bar.style.width = (S.busy.done / S.busy.total * 100).toFixed(0) + '%'; }
-    } catch (e) { console.error(e); }
+    try { tick(); } catch (e) { console.error(e); } // one bad picture must never stall the rest of the batch
   };
   try { await Promise.all(Array.from({ length: par }, async () => { while (fileQueue.length) await one(fileQueue.shift()); })); }
   finally { S.busy = null; fileQueue.length = 0; }
-  if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) return accountPicker();
+  if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) { redecide(); render(); return accountPicker(); }
   sortByAccount(); redecide(); render();
-  const h = S.slips.filter(s => slipState(s) === 'hold').length;
-  if (h) toast(`อ่านครบแล้ว · มี ${h} รายการที่แยกไว้รอตรวจสอบ บันทึกรายการที่พร้อมไปก่อนได้`, 6000);
+  const h = S.slips.filter(s => slipState(s) === 'hold').length, ok = S.slips.filter(s => slipState(s) === 'ready').length;
+  toast(`อ่านครบแล้ว · มั่นใจ ${ok} รายการ${h ? ` · ต้องตรวจสอบ ${h} รายการ` : ''}`, 6000);
 }
 // Keep only slips paid from the company's account. Slips from any other account are dropped on the spot:
 // their image is released and nothing about them is stored.
@@ -513,7 +512,7 @@ async function saveSlips() {
     }
     const keepUrls = new Set(); S.slips.forEach(s => { if (state.get(s) === 'hold') keepUrls.add(s.url); });
     S.slips.forEach(s => { if (state.get(s) !== 'hold' && !keepUrls.has(s.url)) URL.revokeObjectURL(s.url); });
-    S.slips = S.slips.filter(s => state.get(s) === 'hold'); S.slipShow = 30;
+    S.slips = S.slips.filter(s => state.get(s) === 'hold'); S.slipShow = 30; S.slipTab = null;
     if (!S.slips.length) clearDropped();
     redecide(); render(); flush();
     toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้ามสลิปซ้ำ ' + nSkip : ''}${S.slips.length ? ' · เหลือรอตรวจสอบ ' + S.slips.length : ''}`, 6000);
@@ -521,7 +520,7 @@ async function saveSlips() {
 }
 // Walk through the held rows one at a time; stopping half-way keeps the rest for later.
 function reviewNext() {
-  redecide(); render();
+  S.slipTab = 'hold'; redecide(); render(); // the slip being reviewed has to be on screen
   const s = S.slips.find(x => slipState(x) === 'hold'); if (!s) return toast('ตรวจครบแล้ว กดบันทึกได้เลย');
   const k = s.choice?.kind || s.dec.kind;
   if (s.acctAsk) return acctAskModal(s, reviewNext);
@@ -648,7 +647,7 @@ const ACT = {
   'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; },
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
-  'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; },
+  'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; }, 'slip-tab'(el) { S.slipTab = el.dataset.v; S.slipShow = 30; },
   newcyc() { newCycleModal(); return false; },
   vprint() { printVoucher(currentVoucher()); return false; },
   vpdf(el) { busyBtn(el, () => exportPdf(currentVoucher())); return false; }, vxlsx(el) { busyBtn(el, () => exportXlsx(currentVoucher())); return false; },

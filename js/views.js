@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1203a';
-import { match, level } from './match.js?v=1203a';
-import { isClosed, beforeImport } from './slip.js?v=1203a';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1203a';
-import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1203a';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1203b';
+import { match, level } from './match.js?v=1203b';
+import { isClosed, beforeImport } from './slip.js?v=1203b';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1203b';
+import { BUILD, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1203b';
 
 const now = today();
 export const S = {
@@ -188,16 +188,26 @@ function vSlip() {
   const dropped = dr.length ? `<div class="card" style="border-color:color-mix(in srgb,var(--pri) 40%,var(--line))"><div class="head"><div><h2>คัดออก ${dr.length} รูป</h2><div class="sub">${Object.entries(byWhy).map(([k, c]) => esc(k) + ' ' + c + ' รูป').join(' · ')} · รูปเหล่านี้จะไม่ถูกบันทึก ถ้าคัดผิดกด “นำกลับ”</div></div>
     <div class="row"><button class="btn sm" data-act="drop-show">${S.dropShow ? 'ซ่อนรูป' : 'ดูรูปที่คัดออก'}</button><button class="btn sm" data-act="drop-ok">ทิ้งทั้งหมด</button></div></div>
     ${S.dropShow ? `<div class="dropgrid">${dr.slice(0, 120).map(d => `<figure><img src="${d.url}" alt="รูปที่คัดออก" data-act="zoom" data-v="${d.url}"><figcaption>${d.dropWhy === 'notslip' ? 'ไม่ใช่สลิป' : d.acct ? 'บัญชี ' + esc(d.acct) : 'อ่านบัญชีไม่ได้'}${d.amount > 0 ? '<br>' + f2(d.amount) : ''}</figcaption><button class="btn sm" data-act="drop-restore" data-v="${d.id}">นำกลับ</button></figure>`).join('')}</div>${dr.length > 120 ? `<div class="sub">แสดง 120 รูปแรก จาก ${dr.length}</div>` : ''}` : ''}</div>` : '';
-  const busy = S.busy ? `<div class="card"><b>กำลังอ่านสลิป ${Math.min(S.busy.done + 1, S.busy.total)} จาก ${S.busy.total}</b><div class="sub">อ่านพร้อมกัน ${S.busy.par} ใบ · สลิปที่เคยบันทึกแล้วจะถูกข้ามทันที · ครั้งแรกใช้เวลาโหลดตัวอ่านสักครู่</div><div class="prog" style="margin-top:10px"><i style="width:${(S.busy.done / S.busy.total * 100).toFixed(0)}%"></i></div></div>` : '';
+  // While the batch is being read only the progress is shown; the slips appear once every one of them is done.
+  const pct = S.busy ? Math.floor(S.busy.done / S.busy.total * 100) : 0;
+  const busy = S.busy ? `<div class="card" id="slip-busy"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:nowrap"><b>กำลังอ่านสลิป</b><b class="num" id="slip-pct" style="font-size:22px">${pct}%</b></div>
+    <div class="prog" style="margin-top:10px"><i style="width:${pct}%"></i></div>
+    <div class="sub" style="margin-top:10px"><span id="slip-count">อ่านแล้ว ${S.busy.done} จาก ${S.busy.total} ใบ</span> · อ่านพร้อมกัน ${S.busy.par} ใบ · สลิปที่เคยบันทึกแล้วจะถูกข้ามทันที · ครั้งแรกใช้เวลาโหลดตัวอ่านสักครู่</div>
+    <div class="sub">อ่านครบทุกใบแล้วระบบจะแสดงผลให้เลือกจัดการ ระหว่างนี้เพิ่มรูปได้อีก</div></div>` : '';
   const more = (list, shown) => list.length > shown ? `<div style="text-align:center;padding-top:12px"><button class="btn sm" data-act="slip-more">แสดงเพิ่ม (เหลืออีก ${list.length - shown})</button></div>` : '';
-  const out = n ? `<div class="card"><div class="head"><div><h2>พร้อมบันทึก ${ready.length} รายการ</h2><div class="sub">แนบกับรายการเดิม ${nAtt} · รายการใหม่ ${ready.length - nAtt}${off.length ? ' · สลิปซ้ำ ข้าม ' + off.length : ''} · แก้ยอด วันที่ โน้ต หรือหมวดได้ แตะรูปเพื่อขยาย</div></div>
-    <div class="row"><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button><button class="btn pri" data-act="slip-save" ${S.busy || !(ready.length + off.length) ? 'disabled' : ''}>${ic('check')}บันทึก ${ready.length} รายการ</button></div></div>
-    ${ready.length ? ready.slice(0, lim).map(slipRow).join('') + more(ready, lim) : '<div class="empty" style="padding:14px 0">ยังไม่มีรายการที่พร้อมบันทึก</div>'}
-    ${off.length ? `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">สลิปซ้ำหรือที่ข้าม ${off.length} ใบ (ไม่ถูกบันทึก)</summary>${off.slice(0, 40).map(slipRow).join('')}</details>` : ''}</div>
-   ${hold.length ? `<div class="card" style="border-color:var(--warn)"><div class="head"><div><h2>${ic('warn')} รอตรวจสอบ ${hold.length} รายการ</h2><div class="sub">ระบบไม่แน่ใจ จึงแยกไว้และยังไม่บันทึก บันทึกรายการที่พร้อมไปก่อนได้ แล้วค่อยกลับมาตรวจกลุ่มนี้ทีหลัง (เก็บไว้ในเครื่องนี้จนกว่าจะตรวจหรือล้าง)</div></div>
-    <button class="btn" data-act="slip-review">ตรวจทีละใบ</button></div>${hold.slice(0, lim).map(slipRow).join('')}${more(hold, lim)}</div>` : ''}` : '';
+  // After reading: one filter decides which group is on screen.
+  const groups = { sure: ready, hold, off }, tab = groups[S.slipTab]?.length ? S.slipTab : ready.length ? 'sure' : hold.length ? 'hold' : 'off';
+  const pills = [['sure', 'มั่นใจ', ready.length], ['hold', 'ต้องตรวจสอบ', hold.length], ['off', 'ซ้ำ / ข้าม', off.length]].filter(o => o[2] || o[0] !== 'off')
+    .map(o => `<button data-act="slip-tab" data-v="${o[0]}" aria-pressed="${tab === o[0]}" ${o[2] ? '' : 'disabled'}>${o[1]} ${o[2]}</button>`).join('');
+  const body = tab === 'sure' ? `<div class="row" style="justify-content:space-between;margin-top:12px"><div class="sub" style="flex:1;min-width:200px">ระบบมั่นใจว่าถูกต้อง · แนบกับรายการเดิม ${nAtt} · รายการใหม่ ${ready.length - nAtt} · แก้ยอด วันที่ โน้ต หรือหมวดได้ แตะรูปเพื่อขยาย</div><button class="btn pri" data-act="slip-save" ${!(ready.length + off.length) ? 'disabled' : ''}>${ic('check')}บันทึก ${ready.length} รายการ</button></div>
+      ${ready.length ? ready.slice(0, lim).map(slipRow).join('') + more(ready, lim) : '<div class="empty" style="padding:14px 0">ยังไม่มีรายการที่พร้อมบันทึก</div>'}`
+    : tab === 'hold' ? `<div class="row" style="justify-content:space-between;margin-top:12px"><div class="sub" style="flex:1;min-width:200px">ระบบไม่แน่ใจ จึงแยกไว้และยังไม่บันทึก บันทึกกลุ่ม “มั่นใจ” ไปก่อนได้ แล้วค่อยกลับมาตรวจกลุ่มนี้ทีหลัง (เก็บไว้ในเครื่องนี้จนกว่าจะตรวจหรือล้าง)</div><button class="btn pri" data-act="slip-review">${ic('warn')}ตรวจทีละใบ</button></div>
+      ${hold.slice(0, lim).map(slipRow).join('')}${more(hold, lim)}`
+      : `<div class="sub" style="margin-top:12px">สลิปที่เคยบันทึกแล้วหรือที่เลือกข้าม จะไม่ถูกบันทึกซ้ำ</div>${off.slice(0, lim).map(slipRow).join('')}${more(off, lim)}`;
+  const out = n && !S.busy ? `<div class="card" style="${tab === 'hold' ? 'border-color:var(--warn)' : ''}"><div class="head"><div><h2>อ่านครบแล้ว ${n} รายการ</h2><div class="sub">เลือกกลุ่มที่จะจัดการ</div></div><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button></div>
+    <div class="pills" style="max-width:100%;flex-wrap:wrap;margin-top:10px">${pills}</div>${body}</div>` : '';
   return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div>
-   ${busy}${dropped}${out}${poolCard()}
+   ${busy}${S.busy ? '' : dropped + out + poolCard()}
    <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกกี่รูปก็ได้ ไม่จำกัดจำนวน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
      <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้ก่อนกดบันทึก</li><li>ถ้าไม่แน่ใจโน้ตในสลิป ระบบจะถามก่อนบันทึก</li><li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
     <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
