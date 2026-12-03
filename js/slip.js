@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1201d';
-import { match } from './match.js?v=1201d';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1201d';
+import { DB, view, revision } from './store.js?v=1203a';
+import { match } from './match.js?v=1203a';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1203a';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -120,7 +120,7 @@ async function readAccountsAgain(canvas, variant = 0, h) {
 export function refDate(ref, strict) {
   const m = String(ref || '').match(strict ? /^01(\d)(\d{3})(\d{2})(\d{2})(\d{2})[A-Z]{3}\d{5}$/ : /^01(\d)(\d{3})(\d{2})(\d{2})(\d{2})/); if (!m) return null;
   const doy = +m[2], hh = +m[3], mi = +m[4]; if (doy < 1 || doy > 366 || hh > 23 || mi > 59 || +m[5] > 59) return null;
-  const cy = new Date().getFullYear(); let y = Math.floor(cy / 10) * 10 + +m[1]; if (y > cy) y -= 10;
+  const cy = new Date().getFullYear(); let y = Math.floor(cy / 10) * 10 + +m[1]; if (y > cy + 1) y -= 10; else if (y < cy - 8) y += 10; // the year ending in that digit nearest to now
   const d = new Date(y, 0, doy); if (d.getFullYear() !== y) return null;
   return { date: ymd(d), time: String(hh).padStart(2, '0') + ':' + String(mi).padStart(2, '0') };
 }
@@ -135,15 +135,30 @@ async function readHeaderAgain(canvas, h) {
   x.putImageData(im, 0, 0);
   const { data } = await h.w.recognize(c); return data.text || '';
 }
+// Focused look at the foot of the slip, where the memo is printed. On some slip themes it sits on a coloured band
+// that the full-page read misses, so the strip is enlarged and its contrast stretched before reading.
+export async function readMemoAgain(canvas, h, from = 0.86) {
+  const sy = Math.round(canvas.height * from), sh = canvas.height - sy, k = Math.min(3, 2600 / canvas.width), c = document.createElement('canvas'); c.width = Math.round(canvas.width * k); c.height = Math.round(sh * k);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, sy, canvas.width, sh, 0, 0, c.width, c.height);
+  const im = x.getImageData(0, 0, c.width, c.height), p = im.data, n = p.length / 4, hist = new Uint32Array(256);
+  for (let i = 0; i < p.length; i += 4) hist[(0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) | 0]++;
+  let lo = 0, hi = 255, acc = 0; for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= n * 0.01) { lo = t; break; } } acc = 0; for (let t = 255; t >= 0; t--) { acc += hist[t]; if (acc >= n * 0.3) { hi = t; break; } } // the background (most of the strip) goes to white
+  const span = Math.max(24, hi - lo);
+  for (let i = 0; i < p.length; i += 4) { const g = Math.max(0, Math.min(255, ((0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) - lo) / span * 255)); p[i] = p[i + 1] = p[i + 2] = g; }
+  x.putImageData(im, 0, 0);
+  const { data } = await h.w.recognize(c); return data.text || '';
+}
+export async function withReader(fn) { const h = await acquire(); try { return await fn(h); } finally { release(h); } } // for tools and tests
 const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y - 543 : y < 1970 ? y + 2000 : y; };
 export function parseSlipText(text) {
   text = String(text || '').replace(/\u0e4d\u0e32/g, '\u0e33'); // OCR often splits sara am into two marks
   const rawLines = String(text || '').split(/\n+/).filter(l => l.trim()), lines = rawLines.map(l => l.replace(/\s+/g, ' ').trim());
-  const out = { amount: NaN, date: '', time: '', memo: '', ref: '', acct: '', acctName: '', bulk: null };
+  const out = { amount: NaN, date: '', time: '', memo: '', ref: '', acct: '', acctName: '', bulk: null, payee: '' };
   // amount
   const cand = [];
   lines.forEach((l, i) => {
-    const s = l.replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s*\.\s*(\d{2})(?!\d)/g, '$1.$2');
+    const s = l.replace(/(\d)\s*[.,]{1,2}\s*(\d{3})(?=\s*[.,]\s*\d{2}(?!\d))/g, '$1,$2') // the thousands comma is often read as a dot, or doubled: 1.270.00, 4,.500.00
+      .replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s*\.\s*(\d{2})(?!\d)/g, '$1.$2');
     for (const m of s.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)/g)) {
       const v = parseFloat(m[0].replace(/,/g, '')); if (!(v > 0)) continue;
       const ctx = (lines[i - 1] || '') + ' ' + l; let w = 0;
@@ -187,8 +202,15 @@ export function parseSlipText(text) {
     if (!name && toks.length) for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 4) && !name; k++) { const c = clean(k); if (c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|\d{3}/.test(c)) name = c; }
     out.bulk = { n: (bl >= 0 && +(lines[bl].match(/(\d+)\s*ราย/) || [])[1]) || Math.max(0, out.accts.length - 1), name };
   }
+  // A bill payment has no memo; the biller's name (the line under the paying account, e.g. "FDA") says what it was for.
+  if (toks.length && /จ่าย\s*บิล|ชำระ\s*(บิล|ค่า|เงิน)|bill\s*payment/i.test(lines.slice(0, 4).join(' '))) {
+    for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 3) && !out.payee; k++) {
+      const c = (rawLines[k] || '').trim().split(/\s{3,}/).map(x => x.replace(/^[^A-Za-zก-๙]+/, '').replace(/^[ก-๙]\s+(?=[A-Za-z])/, '').trim()).find(x => /[A-Za-zก-๙]{3,}/.test(x)) || '';
+      if (c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|รายการ|\d{4}/.test(c)) out.payee = c;
+    }
+  }
   // memo
-  const key = /(บันทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i;
+  const key = /(บันทึก\s*ช[่้๋]?วย\s*จ[ำา]|ช[่้๋]?วย\s*จ[ำา]|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i; // the tone mark of ช่วย is often lost
   for (let i = 0; i < lines.length && !out.memo; i++) {
     const m = lines[i].match(key);
     if (m) out.memo = (m[2] || '').trim() || (lines[i + 1] && !/สแกน|ตรวจสอบ|scan|verify/i.test(lines[i + 1]) ? lines[i + 1] : '');
@@ -213,6 +235,7 @@ function index() {
 }
 const priorRecs = (hash, ref) => { const I = index(); return I.byHash.get(hash) || (ref && I.byRef.get(ref)) || null; };
 export function findDuplicate(hash, ref) { const r = priorRecs(hash, ref); return r ? r[0].tx : null; }
+export const findSlip = (hash, ref) => priorRecs(hash, ref) || []; // every entry this picture is attached to: [{rec, tx}]
 
 // ---------- one file -> slip draft ----------
 export async function processFile(file, onProgress, accounts = []) {
@@ -224,7 +247,8 @@ export async function processFile(file, onProgress, accounts = []) {
   const qr = await readQr(canvas); slip.ref = qrRef(qr);
   // Already in the books (every part of it)? Then there is nothing to read: skip the slow text reading entirely.
   const prior = priorRecs(hash, slip.ref);
-  if (prior && prior.length >= (prior[0].rec.sp || 1)) { slip.fastDup = true; slip.date = prior[0].tx.d; slip.amount = round2(prior.reduce((s, r) => s + (r.rec.amt || 0), 0)); slip.catOk = true; return slip; }
+  const paid = prior ? prior.reduce((s, r) => s + (r.rec.amt || 0), 0) : 0; // (parts that share an entry are stored as one attachment, so count money as well as parts)
+  if (prior && (prior.length >= (prior[0].rec.sp || 1) || (prior[0].rec.tot > 0 && paid >= prior[0].rec.tot - 0.005))) { slip.fastDup = true; slip.date = prior[0].tx.d; slip.amount = round2(prior.reduce((s, r) => s + (r.rec.amt || 0), 0)); slip.catOk = true; return slip; }
   const h = await acquire();
   try {
     try { slip.text = await readSlipText(canvas, onProgress, h); Object.assign(slip, pick(parseSlipText(slip.text), slip.ref)); }
@@ -248,6 +272,11 @@ export async function processFile(file, onProgress, accounts = []) {
       if (win) { slip.date = win.date; slip.time = win.time || slip.time; slip.dateSrc = 'confirmed'; }
       else { slip.date = fromNo.date; slip.time = fromNo.time; slip.dateGuess = true; slip.problems.push('วันที่ในหัวสลิปกับเลขที่รายการไม่ตรงกัน โปรดตรวจ'); }
     }
+    // Memo, second opinion: the foot of the slip read on its own (enlarged, contrast stretched). The better of the two
+    // readings is kept: the one whose amounts add up to the slip, then the one whose words are recognised.
+    if (!slip.readFailed && !(slip.bulk && slip.memo)) {
+      try { const m2 = parseSlipText(await readMemoAgain(canvas, h)).memo; slip.memo1 = slip.memo; slip.memo2 = m2; slip.memo = betterMemo(slip.memo, m2, slip.amount, slip.type); } catch { }
+    }
     // Account check, second opinion: unless the first read already shows the company account as sender, look again.
     if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
       const again = async v => { const t = await readAccountsAgain(canvas, v, h); return { t, a: acctTokens(t.split(/\n+/)).map(x => x.d) }; };
@@ -263,9 +292,10 @@ export async function processFile(file, onProgress, accounts = []) {
   slip.notSlip = !slip.readFailed && signs <= 1 && !/\d{3,}/.test(slip.acct || '');
   if (!(slip.amount > 0)) slip.problems.push('อ่านยอดเงินไม่ได้');
   if (!slip.date) { slip.date = today(); slip.dateGuess = true; slip.problems.push('อ่านวันที่ไม่ได้ ใช้วันนี้แทน'); }
+  else if (!slip.dateGuess && (slip.date > addDays(today(), 1) || dayDiff(today(), slip.date) > 730)) { slip.dateGuess = true; slip.problems.push('วันที่ที่อ่านได้ดูผิดปกติ โปรดตรวจ'); } // a misread year
   return slip;
 }
-const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, accts: p.accts, acctName: p.acctName, bulk: p.bulk });
+const pick = (p, qr) => ({ amount: p.amount, date: p.date, time: p.time, memo: p.memo, ref: qr || p.ref, acct: p.acct, accts: p.accts, acctName: p.acctName, bulk: p.bulk, payee: p.payee });
 
 // ---------- decide: duplicate / attach to an existing entry / ask / new ----------
 const noteAmounts0 = n => [...String(n || '').matchAll(/=\s*([\d.,+\s]+)/g)].flatMap(m => m[1].split('+').map(x => parseFloat(x.replace(/[,\s]/g, '')))).filter(x => x > 0);
@@ -273,61 +303,124 @@ const same = (a, b) => Math.abs(a - b) < 0.005;
 // partial amounts inside one entry: from the Excel formula (=110+985+110) when imported, else from the note (A=110, B=985)
 const partsOf = t => (t.p && t.p.length ? t.p : noteAmounts0(t.n));
 
-// slip: {amount,date,dateGuess,time,memo,ref,hash,type,cat}; claimed: Map txId -> [amounts] already taken by other slips of this batch
-export function decide(slip, claimed = new Map(), batch = []) {
-  const { catById } = view(), I = index();
-  // Same picture already attached? For a slip split into several entries each part is judged by its own amount,
-  // so a part saved earlier does not block the parts still waiting.
-  const prior = priorRecs(slip.hash, slip.ref), hit = prior && prior.find(r => !slip.split || same(r.rec.amt || 0, slip.amount));
-  if (hit) return { kind: 'dup', target: hit.tx, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' };
-  const list = []; for (let k = -3; k <= 3; k++) { const day = I.byDate.get(addDays(slip.date, k)); if (day) list.push(...day); }
-  if (batch.some(b => b !== slip && b.imgId !== slip.imgId && ((b.hash === slip.hash) || (slip.ref && b.ref === slip.ref)) && batch.indexOf(b) < batch.indexOf(slip))) return { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' };
-  if (!(slip.amount > 0)) return { kind: 'new', why: '' };
-  const at = slip.time ? slip.date + ' ' + slip.time : '', sure = !!slip.cat && slip.catScore >= 0.8, closed = slip.type === 'o' && isClosed(slip.date);
-  const cands = [];
-  for (const t of list) {
-    if (t.t !== slip.type || (catById.get(t.c)?.type === 'wd' && slip.type === 'o')) continue;
-    const taken = claimed.get(t.id) || [];
-    const dd = Math.abs(dayDiff(t.d, slip.date)); if (dd > 3) continue;
-    const slips = t.s || [];
-    if (same(t.a, slip.amount)) {
-      if (taken.length) continue;
-      if (!slips.length) cands.push({ t, dd, part: false });
-      else if (at && slips.some(s => s.at === at && same(s.amt || t.a, slip.amount))) cands.push({ t, dd, part: false, twin: true });
-    } else if (t.a > slip.amount) {
-      const parts = partsOf(t), need = parts.filter(x => same(x, slip.amount)).length, have = slips.filter(s => same(s.amt || 0, slip.amount)).length + taken.filter(x => same(x, slip.amount)).length;
-      if (need > have) cands.push({ t, dd, part: true });
-      // a typed total with no breakdown (imported from Excel): same day, same category, and the slips still fit inside it
-      else if (!parts.length && dd === 0 && t.src === 'excel' && sure && t.c === slip.cat && slips.reduce((s, x) => s + (x.amt || 0), 0) + taken.reduce((s, x) => s + x, 0) + slip.amount <= t.a + 0.005) cands.push({ t, dd, part: true, sub: true });
-    }
-  }
-  if (!cands.length) {
-    // Reconciled period: a slip with no exact match is part of some existing entry, so it waits for a person and is
-    // never added as a new expense. (The last imported day itself is open: the books stop part-way through it.)
-    if (closed) return { kind: 'ask', cands: roomFor(slip, claimed), covered: true, locked: true, why: 'สลิปนี้อยู่ในช่วงที่ยอดปิดแล้ว และไม่พบรายการที่ยอดตรงกัน น่าจะรวมอยู่ในรายการใดรายการหนึ่งของวันนั้น' };
-    return { kind: 'new', why: '' };
-  }
-  // An exact amount on the day or a day away is better evidence than "would fit inside a larger total".
-  if (cands.some(c => !c.sub && c.dd <= 1)) for (let i = cands.length - 1; i >= 0; i--) if (cands[i].sub) cands.splice(i, 1);
-  cands.sort((a, b) => a.dd - b.dd || (a.part - b.part));
-  const twin = cands.find(c => c.twin);
-  if (twin) return { kind: 'ask', cands, twin: true, locked: closed, why: 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ' };
-  const dayAll = cands.filter(c => c.dd === 0), sameDay = dayAll.filter(c => !c.part);
-  // In the reconciled period the amount and the day are facts while the memo's category is only a guess,
-  // so a category mismatch does not stand in the way of a unique match there.
-  const conflict = c => !closed && slip.cat && slip.catScore >= 0.8 && c.t.c !== slip.cat;
-  if (!slip.dateGuess && sameDay.length === 1 && dayAll.length === 1 && !conflict(sameDay[0])) return { kind: 'attach', target: sameDay[0].t, cands, why: 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว' };
-  if (!slip.dateGuess && dayAll.length === 1 && dayAll[0].part && !conflict(dayAll[0])) return { kind: 'attach', target: dayAll[0].t, cands, part: true, why: dayAll[0].sub ? 'วันและหมวดตรงกับรายการที่บันทึกไว้ และยอดรวมอยู่ในรายการนั้นได้' : 'ยอดและวันที่ตรงกับยอดย่อยของรายการที่บันทึกไว้แล้ว' };
-  const pref = sure && !slip.dateGuess ? dayAll.filter(c => c.t.c === slip.cat && !c.sub) : []; // several matches that day: the memo's category decides
-  if (pref.length === 1) return { kind: 'attach', target: pref[0].t, cands, part: pref[0].part, why: 'ยอด วันที่ และหมวดตรงกับรายการที่บันทึกไว้แล้ว' };
-  // Paid a day after it was booked (daily wages are): one exact amount a day away, nothing on the day itself.
-  const d1 = cands.filter(c => c.dd === 1);
-  if (closed && !slip.dateGuess && !dayAll.length && d1.length === 1 && !d1[0].part && !(sure && d1[0].t.c !== slip.cat)) return { kind: 'attach', target: d1[0].t, cands, why: 'ยอดตรงกับรายการที่ลงไว้ต่างกัน 1 วัน และไม่มีรายการอื่นที่ยอดตรง' };
-  const why = dayAll.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
-    : sameDay.length === 1 ? 'ยอดและวันที่ตรงกัน แต่หมวดจากโน้ตไม่ตรงกับรายการเดิม'
-      : cands[0].part ? 'ยอดนี้ตรงกับยอดย่อยในหมายเหตุของรายการเดิม' : slip.dateGuess ? 'ยอดตรงกับรายการเดิม แต่อ่านวันที่จากสลิปไม่ได้' : 'ยอดตรงกับรายการเดิม แต่วันที่ต่างกัน';
-  return { kind: 'ask', cands, why, locked: closed };
+// How a slip's purpose (from its memo, group name or biller) relates to an entry's category.
+//  'agree'    the memo confidently names this category (or the user picked it)
+//  'agree'    ... or the entry's note contains the memo's words ("เรียนทำอาหาร" ~ note "ค่าเรียนทำอาหาร=2600")
+//  'conflict' the memo confidently names a different category
+//  'unknown'  the memo is empty or says nothing recognisable
+export function relOf(slip, t) {
+  if (slip.catManual) return slip.cat === t.c ? 'agree' : 'conflict';
+  const m = nz(slip.memo); if (m.length >= 3 && t.n && nz(t.n).includes(m)) return 'agree'; // the entry's own note says the same words
+  const g = slip.alts || []; // what the words alone say (no guessing from the amount)
+  if ((slip.cat === t.c && slip.catScore >= 0.8) || g.some(x => x.c === t.c && x.s >= 0.8)) return 'agree';
+  if (g.length && g[0].s >= 0.8 && !g.some(x => x.c === t.c && x.s >= 0.5)) return 'conflict';
+  return 'unknown';
 }
+// ---------- the matcher ----------
+// All waiting slips are judged together, strongest evidence first, so a weak guess never takes a place that a
+// better-fitting slip needs. A slip is attached by itself only when the evidence leaves no reasonable doubt:
+//   1. amount, day and purpose all agree with one entry
+//   2. it is the only entry of that day with exactly this amount, and the memo does not point elsewhere
+//   3. same day, same purpose, and the slips of that day add up to the entry's total exactly
+//   4. exact amount and same purpose one day apart (booked the day before/after it was paid), nothing on the day itself
+//   5. same day, same purpose, and the amount fits inside what is still open in that entry
+// Everything else waits for a person. The slips on an entry never add up to more than the entry.
+// rows: [{amount,date,dateGuess,time,memo,ref,hash,imgId,type,cat,catScore,alts,choice}] -> Map(row -> decision)
+export function plan(rows) {
+  const { catById, byId } = view(), I = index(), out = new Map();
+  const claimed = new Map(), claim = (id, amt) => { const a = claimed.get(id); if (a) a.push(amt); else claimed.set(id, [amt]); };
+  const used = t => (t.s || []).reduce((s, x) => s + (x.amt || 0), 0) + (claimed.get(t.id) || []).reduce((s, x) => s + x, 0);
+  const closedOf = s => s.type === 'o' && isClosed(s.date);
+  let todo = []; const seen = new Map();
+  for (const s of rows) {
+    let dupInBatch = false;
+    for (const k of ['h:' + s.hash, s.ref ? 'r:' + s.ref : '']) { if (!k) continue; const first = seen.get(k); if (first === undefined) seen.set(k, s.imgId); else if (first !== s.imgId) dupInBatch = true; }
+    if (s.choice && !s.probe) { if (s.choice.kind === 'attach') claim(s.choice.id, s.amount); continue; }
+    // Same picture already attached? For a slip split into several entries each part is judged by its own amount,
+    // so a part saved earlier does not block the parts still waiting.
+    const prior = priorRecs(s.hash, s.ref), hit = prior && (prior.find(r => !s.split || same(r.rec.amt || 0, s.amount)) || (prior.reduce((x, r) => x + (r.rec.amt || 0), 0) >= s.split.total - 0.005 ? prior[0] : null));
+    if (hit) { out.set(s, { kind: 'dup', target: hit.tx, why: 'สลิปใบนี้เคยอัปโหลดแล้ว' }); continue; }
+    if (dupInBatch) { out.set(s, { kind: 'dup', why: 'ซ้ำกับสลิปอีกใบในชุดนี้' }); continue; }
+    if (!(s.amount > 0)) { out.set(s, { kind: 'new', why: '' }); continue; }
+    todo.push(s);
+  }
+  // Entries near the slip's day that could take it, given what is already attached or claimed.
+  const candsOf = s => {
+    const cands = [], at = s.time ? s.date + ' ' + s.time : '';
+    for (let k = -3; k <= 3; k++) for (const t of I.byDate.get(addDays(s.date, k)) || []) {
+      if (t.t !== s.type || (catById.get(t.c)?.type === 'wd' && s.type === 'o')) continue;
+      const dd = Math.abs(k), slips = t.s || [], taken = claimed.get(t.id) || [], rel = relOf(s, t), room = t.a - used(t) + 0.005;
+      if (same(t.a, s.amount)) {
+        if (!slips.length && !taken.length) cands.push({ t, dd, rel, exact: true, part: false });
+        else if (at && slips.some(x => x.at === at && same(x.amt || t.a, s.amount))) cands.push({ t, dd, rel, exact: true, part: false, twin: true });
+      } else if (t.a > s.amount && s.amount <= room) {
+        const parts = partsOf(t), need = parts.filter(x => same(x, s.amount)).length, have = slips.filter(x => same(x.amt || 0, s.amount)).length + taken.filter(x => same(x, s.amount)).length;
+        if (need > have) cands.push({ t, dd, rel, exact: true, part: true });
+        else if (dd <= 1 && rel === 'agree') cands.push({ t, dd, rel, exact: false, part: true, sub: true });
+      }
+    }
+    return cands.sort((a, b) => a.dd - b.dd || (b.exact - a.exact) || ((a.rel === 'conflict') - (b.rel === 'conflict')) || (a.part - b.part));
+  };
+  const attach = (s, c, why, cands) => { out.set(s, { kind: 'attach', target: c.t, cands: cands || [c], part: c.part, sub: c.sub, why }); claim(c.t.id, s.amount); };
+  const run = rule => { const rest = []; for (const s of todo) { const c = s.dateGuess ? null : candsOf(s), r = c && !c.some(x => x.twin) ? rule(s, c) : null; if (r) attach(s, r[0], r[1], c); else rest.push(s); } todo = rest; };
+  // 1. amount, day and purpose
+  // (two entries of the same category on the same day with this amount are interchangeable: the whole entry first, then book order)
+  run((s, c) => { const x = c.filter(k => k.dd === 0 && k.exact && k.rel === 'agree'); return x.length && x.every(k => k.t.c === x[0].t.c) ? [x.find(k => !k.part) || x[0], 'ยอด วันที่ และหมวดตรงกับรายการที่บันทึกไว้แล้ว'] : null; });
+  // 2. the only exact amount that day, memo not pointing elsewhere
+  run((s, c) => { const x = c.filter(k => k.dd === 0 && k.exact); return x.length === 1 && x[0].rel !== 'conflict' ? [x[0], x[0].part ? 'ยอดและวันที่ตรงกับยอดย่อยของรายการที่บันทึกไว้แล้ว' : 'ยอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว'] : null; });
+  // 2b. another part of the same slip already sits in an entry of that day, and this part is exactly one of that entry's
+  //     amounts or exactly what is left of it: the slip as a whole pays that entry
+  run((s, c) => {
+    if (!s.split) return null; const homes = new Set(); for (const [r, d] of out) if (r.imgId === s.imgId && d.kind === 'attach' && d.target.d === s.date) homes.add(d.target.id);
+    const x = c.filter(k => k.dd === 0 && homes.has(k.t.id) && (k.exact || same(k.t.a - used(k.t), s.amount)));
+    if (x.length !== 1) { const t = homes.size === 1 && byId.get([...homes][0]); if (!x.length && t && same(t.a - used(t), s.amount)) return [{ t, dd: 0, rel: relOf(s, t), part: true, sub: true }, 'อีกส่วนของสลิปใบเดียวกันอยู่ในรายการนี้ และยอดนี้เท่ากับยอดที่เหลือของรายการพอดี']; return null; }
+    return [x[0], 'อีกส่วนของสลิปใบเดียวกันอยู่ในรายการนี้ และยอดตรงกับยอดย่อยของรายการ'];
+  });
+  // 3. the day's slips of one purpose add up to the entry exactly (all of them, or the one combination that does)
+  const groups = new Map();
+  for (const s of todo) {
+    if (s.dateGuess) continue; const c = candsOf(s); if (c.some(x => x.twin)) continue;
+    const day = c.filter(k => k.dd === 0 && k.rel === 'agree'); if (day.length !== 1) continue; // one entry of that purpose that day
+    const g = groups.get(day[0].t.id); if (g) g.push(s); else groups.set(day[0].t.id, [s]);
+  }
+  for (const [id, g] of groups) {
+    const t = byId.get(id), room = round2(t.a - used(t)), total = round2(g.reduce((x, s) => x + s.amount, 0)); let pick = null;
+    if (same(total, room)) pick = g;
+    else if (total > room && g.length <= 18) { // the one combination that fills the entry exactly
+      const sols = new Map(), amt = g.map(s => Math.round(s.amount * 100)), goal = Math.round(room * 100);
+      (function walk(i, sum, set) { if (sols.size > 1 || sum > goal) return; if (sum === goal && set.length) { sols.set(set.map(k => amt[k]).sort((a, b) => a - b).join(','), set); return; } for (let k = i; k < g.length; k++) walk(k + 1, sum + amt[k], [...set, k]); })(0, 0, []);
+      if (sols.size === 1) pick = [...sols.values()][0].map(k => g[k]);
+    }
+    if (pick) for (const s of pick) { attach(s, { t, part: !same(t.a, s.amount), sub: true }, 'วันและหมวดตรงกับรายการ และยอดสลิปของวันนั้นรวมกันเท่ากับยอดรายการพอดี'); todo.splice(todo.indexOf(s), 1); }
+  }
+  // 4. booked a day before or after it was paid (daily wages are): exact amount, same purpose, nothing exact on the day itself
+  run((s, c) => { if (!closedOf(s) || c.some(k => k.dd === 0 && k.exact && k.rel !== 'conflict')) return null; const x = c.filter(k => k.dd === 1 && k.exact && k.rel === 'agree'); return x.length === 1 ? [x[0], 'ยอดและหมวดตรงกับรายการที่ลงไว้ต่างกัน 1 วัน และไม่มีรายการอื่นที่ยอดตรง'] : null; });
+  // 5. same day, same purpose, fits inside the entry's total
+  run((s, c) => { if (c.some(k => k.exact && (k.dd === 0 || (k.dd === 1 && k.rel !== 'conflict')))) return null; const x = c.filter(k => k.dd === 0 && k.sub && (closedOf(s) || k.t.src === 'excel')); return x.length === 1 ? [x[0], 'วันและหมวดตรงกับรายการที่บันทึกไว้ และยอดรวมอยู่ในรายการนั้นได้'] : null; });
+  // The rest: a person decides.
+  for (const s of todo) {
+    const closed = closedOf(s), all = candsOf(s), cands = all.filter(c => closed || c.dd <= 1 || c.rel === 'agree');
+    if (!cands.length) {
+      // Reconciled period: a slip with no match is part of some existing entry, so it waits for a person and is never
+      // added as a new expense. (The last imported day itself is open: the books stop part-way through it.)
+      out.set(s, closed ? { kind: 'ask', cands: roomFor(s, claimed), covered: true, locked: true, why: 'สลิปนี้อยู่ในช่วงที่ยอดปิดแล้ว และไม่พบรายการที่ยอด วัน และหมวดเข้ากัน' } : { kind: 'new', why: '' }); continue;
+    }
+    const twin = cands.find(c => c.twin), day = cands.filter(c => c.dd === 0 && c.exact), top = cands[0];
+    const why = twin ? 'มีรายการยอดและเวลาโอนเดียวกันพร้อมสลิปอยู่แล้ว อาจเป็นสลิปซ้ำ'
+      : s.dateGuess ? 'ยอดตรงกับรายการเดิม แต่อ่านวันที่จากสลิปไม่ได้'
+        : day.length > 1 ? 'มีมากกว่าหนึ่งรายการที่ยอดและวันที่ตรงกัน'
+          : day.length === 1 && day[0].rel === 'conflict' ? 'ยอดและวันที่ตรงกับรายการเดิม แต่โน้ตในสลิปชี้ไปอีกหมวด (' + (catById.get(s.cat)?.name || '') + ')'
+            : top.sub ? 'วันและหมวดตรงกับรายการเดิม แต่ยังไม่แน่ใจว่ายอดนี้รวมอยู่ในรายการไหน'
+              : top.dd ? 'ยอดตรงกับรายการเดิม แต่วันที่ต่างกัน' : 'ยอดนี้ตรงกับยอดย่อยของรายการเดิม';
+    const extra = closed ? roomFor(s, claimed).filter(x => !cands.some(c => c.t.id === x.t.id)) : [];
+    out.set(s, { kind: 'ask', cands: [...cands, ...extra], twin: !!twin, why, locked: closed });
+  }
+  return out;
+}
+// Decide every waiting row (rows the user already answered keep their answer and their claim).
+export function decideAll(rows) { const m = plan(rows); for (const [s, d] of m) s.dec = d; return m; }
+// What the matcher thinks of one row, ignoring the answer the user gave earlier (for the review dialog).
+export function decideFor(slip, rows) { const probe = { ...slip, probe: true }; return plan(rows.map(r => r === slip ? probe : r)).get(probe) || { kind: 'new', why: '' }; }
 // Which bank account paid? 'mine' = the company's account, 'other' = clearly another account (discard),
 // 'unsure' = could not read it or it is one digit off (ask the user), 'none' = no account configured yet.
 const editDist1 = (a, b) => { if (a === b) return false; if (Math.abs(a.length - b.length) > 1) return false; let i = 0, j = 0, d = 0; while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } } return true; };
@@ -348,13 +441,28 @@ export function accountStatus(slip, accounts) {
   if (F.length && F.every(x => x === F[0]) && (F[0] === a1[0] || F.length === 2 || a2.length >= 2 || a3.length >= 2)) return 'other';
   return 'unsure';
 }
+// Two readings of the same memo: which one to believe.
+export function betterMemo(a, b, amount, type = 'o') {
+  a = (a || '').trim(); b = (b || '').trim(); if (!a || !b || a === b) return b || a;
+  const q = m => { const { parts } = memoParts(m); let v = (match(m, 0, type)[0]?.s || 0);
+    if (parts && parts.length > 1 && parts.every(p => p.amt != null) && Math.abs(parts.reduce((s, p) => s + p.amt, 0) - amount) < 0.005) v += 2; // its amounts add up to the slip
+    return v; };
+  const qa = q(a), qb = q(b);
+  if (qa < 2 && qb < 2) { // neither adds up: a number that only one reading sees is a misread word ("น้ำ" read as "11")
+    const na = memoParts(a), nb = memoParts(b);
+    if (na.words.length === nb.words.length && !na.parts !== !nb.parts) return na.parts ? b : a;
+  }
+  return qa > qb + 0.02 ? a : b; // nothing between them: the enlarged reading
+}
 // One slip, several purposes: a memo like "Shipping 490 bg 210" whose numbers add up to the slip total
 // becomes one row per purpose, all pointing at the same slip image.
 // an amount, or a small sum written out: 264 · 1,425.50 · 56+61 · 1425-14
 const NUM = /^(\d[\d,]*(?:\.\d{1,2})?(?:[+\-]\d[\d,]*(?:\.\d{1,2})?)*)(?:บาท|บ\.?|฿|\.-)?$/;
 const numVal = w => { let v = 0; for (const m of w.match(NUM)[1].replace(/,/g, '').matchAll(/([+\-]?)(\d+(?:\.\d+)?)/g)) v += (m[1] === '-' ? -1 : 1) * parseFloat(m[2]); return round2(v); };
+const UNIT = /^(items?|pcs?|ea|ชิ้น|อัน|กล่อง|ใบ|คน|วัน|ตัว|ชุด|รายการ|ขวด|แพ็ค|แพค|ลัง|เดือน|ครั้ง|รอบ|เครื่อง|ถุง|ม้วน|แผ่น|เล่ม|คู่|ห่อ|ซอง|โหล|คัน|เที่ยว)$/i;
 function memoParts(memo) {
-  const words = String(memo).replace(/[=:]/g, ' ').replace(/(\d)\s*([+\-])\s*(?=\d)/g, '$1$2').split(/[\s,;/&]+/).filter(w => w && !/^[+\-]+$/.test(w)), isNum = w => NUM.test(w), val = numVal;
+  const raw = String(memo).replace(/[=:]/g, ' ').replace(/(\d)\s*([+\-])\s*(?=\d)/g, '$1$2').split(/[\s,;/&]+/).filter(w => w && !/^[+\-]+$/.test(w)), isNum = w => NUM.test(w), val = numVal;
+  const words = []; for (let i = 0; i < raw.length; i++) { if (isNum(raw[i]) && /^\d+$/.test(raw[i]) && UNIT.test(raw[i + 1] || '')) { words.push(raw[i] + '\u00a0' + raw[++i]); } else words.push(raw[i]); } // "5 item" is a count
   if (!words.some(isNum)) return { words, parts: null };
   const parts = [];
   if (isNum(words[0])) { let cur = null; for (const w of words) { if (isNum(w)) { cur = { label: '', amt: val(w) }; parts.push(cur); } else cur.label += (cur.label ? ' ' : '') + w; } } // "490 shipping 210 bg"
@@ -382,13 +490,19 @@ function labelSegments(words, type) {
 export function splitSlip(slip) {
   if (!(slip.amount > 0) || !slip.memo || slip.split) return [slip];
   slip.multi = null;
-  const rows = parts => parts.map((p, i) => ({ ...slip, multi: null, id: slip.id + '-' + (i + 1), imgId: slip.imgId || slip.id, amount: round2(p.amt), memo: p.label, split: { i: i + 1, n: parts.length, total: slip.amount }, problems: [...slip.problems], res: undefined, dec: undefined, choice: undefined }));
+  const rows = parts => parts.map((p, i) => ({ ...slip, multi: null, id: slip.id + '-' + (i + 1), imgId: slip.imgId || slip.id, amount: round2(p.amt), memo: p.label, split: { i: i + 1, n: parts.length, total: slip.amount, memo: slip.memo }, problems: [...slip.problems], res: undefined, dec: undefined, choice: undefined }));
   const { words, parts } = memoParts(slip.memo);
   if (parts) {
     if (parts.length < 2 || parts.some(p => !p.label || !/[A-Za-zก-๙]/.test(p.label) || (p.amt != null && !(p.amt > 0)))) return [slip];
     const missing = parts.filter(p => p.amt == null), sum = parts.reduce((s, p) => s + (p.amt || 0), 0);
     if (!missing.length && Math.abs(sum - slip.amount) < 0.005) return rows(parts);
-    if (missing.length === 1 && slip.amount - sum > 0.004) { missing[0].amt = round2(slip.amount - sum); return rows(parts); }
+    if (missing.length === 1 && slip.amount - sum > 0.004) {
+      if (parts.length === 2) { // "ข้าว 11 อฟ": one number and a rest that names nothing, while the words alone are one known purpose
+        const rest = match(missing[0].label, 0, slip.type)[0], whole = match(words.filter(w => !NUM.test(w)).join(' '), 0, slip.type)[0];
+        if (!(rest && rest.s >= 0.5) && !/\d/.test(missing[0].label) && whole && whole.s >= 0.8) return [slip];
+      }
+      missing[0].amt = round2(slip.amount - sum); return rows(parts);
+    }
     return [slip];
   }
   if (DB.learned[nz(slip.memo)]) return [slip];                       // the user already said what this memo is
@@ -396,10 +510,20 @@ export function splitSlip(slip) {
   slip.multi = seg.segs;                                              // names several categories; amounts still unknown
   if (slip.dateGuess) return [slip];
   const day = (index().byDate.get(slip.date) || []).filter(t => t.t === slip.type);
-  const options = seg.cats.map(c => day.filter(t => t.c === c && !(t.s || []).length)); if (options.some(o => !o.length)) return [slip];
-  const combos = []; (function walk(i, pick, sum) { if (combos.length > 1) return; if (i === options.length) { if (Math.abs(sum - slip.amount) < 0.005) combos.push(pick); return; } for (const t of options[i]) walk(i + 1, [...pick, t], sum + t.a); })(0, [], 0);
+  // what each named category still has open that day: a whole entry without slips, or any part of it not yet covered
+  const options = seg.cats.map(c => {
+    const o = new Set();
+    for (const t of day) {
+      if (t.c !== c) continue; const slips = t.s || [], room = t.a - slips.reduce((x, y) => x + (y.amt || 0), 0) + 0.005, parts = partsOf(t);
+      if (!slips.length) o.add(round2(t.a));
+      for (const x of parts) if (x <= room && parts.filter(y => same(y, x)).length > slips.filter(y => same(y.amt || 0, x)).length) o.add(round2(x));
+    }
+    return [...o];
+  });
+  if (options.some(o => !o.length)) return [slip];
+  const combos = []; (function walk(i, pick, sum) { if (combos.length > 1) return; if (i === options.length) { if (Math.abs(sum - slip.amount) < 0.005) combos.push(pick); return; } for (const a of options[i]) walk(i + 1, [...pick, a], sum + a); })(0, [], 0);
   if (combos.length !== 1) return [slip];
-  slip.multi = null; return rows(combos[0].map((t, i) => ({ label: seg.segs[i], amt: t.a })));
+  slip.multi = null; return rows(combos[0].map((a, i) => ({ label: seg.segs[i], amt: a })));
 }
 // Last date covered by the imported books (cached per data revision).
 let liRev = -1, liDate = '';
@@ -409,28 +533,34 @@ function lastImported() { if (liRev !== revision()) { liRev = revision(); liDate
 // to one, never added as a new expense.
 export const beforeImport = date => date < lastImported();
 export const isClosed = date => (!!DB.settings.lockDate && date <= DB.settings.lockDate) || beforeImport(date);
-// Entries of that day (and same-category ones a day either side) that still have room for this slip.
+// For the review dialog: entries of that day (and same-purpose ones a day either side) that still have room for this slip.
+// Entries whose category the memo agrees with come first; ones it contradicts come last.
 function roomFor(slip, claimed) {
-  const { catById } = view(), I = index(), out = [];
+  const { catById } = view(), I = index(), out = [], rank = { agree: 0, unknown: 1, conflict: 2 };
   for (const k of [0, -1, 1]) for (const t of I.byDate.get(addDays(slip.date, k)) || []) {
-    if (t.t !== 'o' || catById.get(t.c)?.type === 'wd' || (k && t.c !== slip.cat)) continue;
+    if (t.t !== 'o' || catById.get(t.c)?.type === 'wd') continue; const rel = relOf(slip, t); if (k && rel !== 'agree') continue;
     const used = (t.s || []).reduce((s, x) => s + (x.amt || 0), 0) + (claimed.get(t.id) || []).reduce((s, x) => s + x, 0);
-    if (used + slip.amount <= t.a + 0.005) out.push({ t, dd: Math.abs(k), part: true, loose: true });
+    if (used + slip.amount <= t.a + 0.005) out.push({ t, dd: Math.abs(k), rel, part: true, loose: true });
   }
-  return out.sort((a, b) => (b.t.c === slip.cat) - (a.t.c === slip.cat) || a.dd - b.dd).slice(0, 14);
+  return out.sort((a, b) => rank[a.rel] - rank[b.rel] || a.dd - b.dd).slice(0, 14);
 }
 export function categorize(slip) {
+  slip.alts = [];
   if (slip.bulk && !slip.memo) { // a group transfer: the saved group's name says what it is (e.g. "รายวัน 1")
     const g = slip.bulk.name ? match(slip.bulk.name, slip.amount, slip.type)[0] : null;
-    if (g && g.s >= 0.6) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; return; }
+    if (g && g.s >= 0.6) { slip.res = { c: g.c, s: g.s, why: 'ชื่อกลุ่มโอน “' + slip.bulk.name + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; slip.alts = [{ c: g.c, s: Math.max(g.s, 0.8) }]; return; }
   }
   if (slip.multi && !slip.catManual) { // several purposes in one memo but no amounts: a person splits it or picks one category
     const r = match(slip.memo, slip.amount, slip.type)[0];
     slip.res = r ? { ...r, why: 'โน้ตมีหลายรายการ (' + slip.multi.join(', ') + ') แต่ไม่มียอดแยก' } : null; slip.cat = ''; slip.catScore = 0; slip.catOk = false; return;
   }
   const bc = slip.bulk && !slip.memo && DB.settings.bulkCat && view().catById.get(DB.settings.bulkCat);
-  if (bc) { slip.res = { c: bc.id, s: 1, why: 'สลิปโอนกลุ่มที่ไม่มีโน้ต จัดเข้าหมวดที่ตั้งไว้' }; slip.cat = bc.id; slip.catScore = 1; slip.catOk = true; return; }
+  if (bc) { slip.res = { c: bc.id, s: 1, why: 'สลิปโอนกลุ่มที่ไม่มีโน้ต จัดเข้าหมวดที่ตั้งไว้' }; slip.cat = bc.id; slip.catScore = 1; slip.catOk = true; slip.alts = [{ c: bc.id, s: 1 }]; return; }
+  if (!slip.memo && slip.payee) { // a bill payment: the biller's name stands in for the memo
+    const g = match(slip.payee, 0, slip.type)[0];
+    if (g && g.s >= 0.8) { slip.res = { c: g.c, s: g.s, why: 'จ่ายบิลให้ “' + slip.payee + '”: ' + g.why }; slip.cat = g.c; slip.catScore = g.s; slip.catOk = true; slip.alts = [{ c: g.c, s: g.s }]; return; }
+  }
   const r = match(slip.memo, slip.amount, slip.type)[0];
+  slip.alts = slip.memo ? match(slip.memo, 0, slip.type) : [];
   slip.res = r || null; slip.cat = r && r.s >= 0.5 ? r.c : ''; slip.catScore = r ? r.s : 0; slip.catOk = !!r && r.s >= 0.8; // below 0.8 the user is asked before saving
 }
-

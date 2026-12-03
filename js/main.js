@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, MF, be } from './util.js?v=1201d';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1201d';
-import { GH } from './github.js?v=1201d';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote } from './store.js?v=1201d';
-import { match } from './match.js?v=1201d';
-import { processFile, quickSlip, findDuplicate, decide, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1201d';
-import { parseWorkbook, applyImport } from './importer.js?v=1201d';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1201d';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1201d';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1203a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1203a';
+import { GH } from './github.js?v=1203a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1203a';
+import { match } from './match.js?v=1203a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1203a';
+import { parseWorkbook, applyImport } from './importer.js?v=1203a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1203a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1203a';
 
-import * as storeMod from './store.js?v=1201d';
-import * as viewsMod from './views.js?v=1201d';
-import * as slipMod from './slip.js?v=1201d';
+import * as storeMod from './store.js?v=1203a';
+import * as viewsMod from './views.js?v=1203a';
+import * as slipMod from './slip.js?v=1203a';
 
-import { idbGet, idbSet } from './idb.js?v=1201d';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1201d';
-import * as animMod from './anim.js?v=1201d';
+import { idbGet, idbSet } from './idb.js?v=1203a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1203a';
+import * as animMod from './anim.js?v=1203a';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -32,19 +32,31 @@ function openModal(html, handlers = {}, wide = false) {
 }
 function closeModal() { const m = M; M = null; layer.innerHTML = ''; m?.onClose?.(); }
 function applyMode(m) { if (m === undefined) m = ls.get('pc.mode', 'auto'); else ls.set('pc.mode', m); if (m === 'auto') delete document.documentElement.dataset.mode; else document.documentElement.dataset.mode = m; }
-function viewer(urls, i = 0, opts = {}) {
+// Full-screen slip viewer. items: urls, or {url, cap} with a caption (which slip, its time, amount and memo).
+function viewer(items, i = 0, opts = {}) {
+  items = items.map(x => typeof x === 'string' ? { url: x } : x);
   const el = document.createElement('div'); el.className = 'viewer';
-  const draw = () => { el.innerHTML = `<img src="${urls[i]}" alt="สลิป"><div class="row">${urls.length > 1 ? `<button class="btn sm" data-v="-1">${ic('l')}</button><span>${i + 1} / ${urls.length}</span><button class="btn sm" data-v="1">${ic('r')}</button>` : ''}<a class="btn sm" href="${urls[i]}" download="slip-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>ลบสลิปนี้</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`; };
+  const draw = () => {
+    const it = items[i];
+    el.innerHTML = `${it.url ? `<img src="${it.url}" alt="สลิป">` : '<div class="vcap">ยังโหลดรูปนี้ไม่ได้ (อาจยังส่งมาไม่ถึงจากอีกเครื่อง)</div>'}${it.cap ? `<div class="vcap">${it.cap}</div>` : ''}
+     <div class="row">${items.length > 1 ? `<button class="btn sm" data-v="-1" aria-label="ก่อนหน้า">${ic('l')}</button><span>${i + 1} / ${items.length}</span><button class="btn sm" data-v="1" aria-label="ถัดไป">${ic('r')}</button>` : ''}${it.url ? `<a class="btn sm" href="${it.url}" download="slip-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>` : ''}${opts.onAdd && !perm.readOnly ? `<button class="btn sm" data-add>${ic('plus')}แนบสลิปเพิ่ม</button>` : ''}${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>${opts.delLabel || 'ลบสลิปนี้'}</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`;
+  };
   draw(); let armed = false;
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (e.target.closest('a')) return;
     if (!b) { if (e.target === el) el.remove(); return; }
-    if (b.dataset.v) { i = (i + +b.dataset.v + urls.length) % urls.length; armed = false; draw(); }
-    else if (b.hasAttribute('data-del')) { if (!armed) { armed = true; b.textContent = 'กดอีกครั้งเพื่อยืนยันลบ'; b.classList.add('bad'); } else { opts.onDelete(i); el.remove(); } }
+    if (b.dataset.v) { i = (i + +b.dataset.v + items.length) % items.length; armed = false; draw(); }
+    else if (b.hasAttribute('data-add')) { el.remove(); opts.onAdd(); }
+    else if (b.hasAttribute('data-del')) { if (!armed) { armed = true; b.textContent = 'กดอีกครั้งเพื่อยืนยัน'; b.classList.add('bad'); } else { opts.onDelete(i); el.remove(); } }
     else el.remove();
   });
   document.body.appendChild(el);
 }
+const confirmModal = (title, body, ok = 'ยืนยัน') => new Promise(res => {
+  let done = false;
+  openModal(`<h2>${title}</h2><div class="sub" style="line-height:1.6">${body}</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="ok">${ok}</button></div>`,
+    { noFocus: true, acts: { ok() { done = true; closeModal(); res(true); } }, onClose() { if (!done) res(false); } });
+});
 
 // ---------- render ----------
 let lastPage = '', pendingRender = false, deferT = 0, seenLocal = 0;
@@ -196,7 +208,14 @@ function txModal(id, preset = {}) {
       type(el) { st.type = el.dataset.v; $$('[data-m=type]', layer).forEach(b => b.setAttribute('aria-pressed', b === el)); $('#m-cat').innerHTML = '<option value="">เลือกหมวด</option>' + catOptions('', st.type); st.catManual = false; suggest(); },
       ok() { putTx({ id: t.id, r: '' }); closeModal(); toast('ยืนยันแล้ว'); },
       del(el) { if (!st.armed) { st.armed = true; el.textContent = 'กดอีกครั้งเพื่อยืนยันลบ'; return; } delTx(t.id); closeModal(); toast('ลบรายการแล้ว'); },
-      attach() { pickOne(async file => { const q = await quickSlip(file); const dup = findDuplicate(q.hash, q.ref) || st.added.find(a => a.hash === q.hash); if (dup) return toast('สลิปใบนี้เคยอัปโหลดแล้ว' + (dup.d ? ' (' + dS(dup.d) + ' ' + catName(dup.c) + ' ' + f2(dup.a) + ')' : '')); q.url = URL.createObjectURL(q.blob); st.added.push(q); thumbs(); }); },
+      attach() {
+        pickOne(async file => {
+          toast('กำลังอ่านสลิป…', 30000); const q = await quickSlip(file), dup = findDuplicate(q.hash, q.ref) || st.added.find(x => x.hash === q.hash);
+          if (dup) return toast('สลิปใบนี้เคยอัปโหลดแล้ว' + (dup.d ? ' (' + dS(dup.d) + ' ' + catName(dup.c) + ' ' + f2(dup.a) + ') ถ้าสลิปใบเดียวจ่ายหลายรายการ ใช้ปุ่ม + ข้างปุ่มดูสลิปในหน้ารายการ' : ''), 6000);
+          const sl = await processFile(file, null, []); $('#toast').hidden = true; // read properly: its own amount, time and memo
+          st.added.push({ id: sl.id, hash: sl.hash, ref: sl.ref, blob: sl.blob, url: sl.url, amount: sl.amount, at: sl.time && !sl.dateGuess ? sl.date + ' ' + sl.time : '', memo: sl.memo }); thumbs();
+        });
+      },
       zoom(el) { viewer([el.dataset.v]); },
       unslip(el) { const k = el.dataset.v; st.slips = st.slips.filter(s => s.id !== k); st.added = st.added.filter(s => s.id !== k); thumbs(); },
       async save() {
@@ -205,7 +224,11 @@ function txModal(id, preset = {}) {
         if (!t && st.type === 'o' && isClosed(d) && !st.lockOk) { st.lockOk = true; return err('วันที่นี้อยู่ในช่วงที่ล็อกยอดแล้ว (ตรงกับบัญชีจริง) การเพิ่มรายการใหม่จะทำให้ยอดคงเหลือลดลง ' + f2(a) + ' ถ้าแน่ใจ กดบันทึกอีกครั้ง'); } if (!c) return err('เลือกหมวด');
         try {
           const slips = [...st.slips];
-          for (const q of st.added) slips.push({ id: q.id, ref: q.ref, h: q.hash, at: '', amt: a, p: await addSlipBlob(q.id, q.blob, ym(d)) });
+          let left = round2(a - slips.reduce((x, y) => x + (y.amt || 0), 0));
+          for (const q of st.added) { // each slip counts for its own amount; together never more than the entry
+            const amt = q.amount > 0 && q.amount <= left + 0.005 ? q.amount : left > 0.005 ? left : a; left = round2(Math.max(0, left - amt));
+            slips.push({ id: q.id, ref: q.ref, h: q.hash, at: q.at || '', amt, p: await addSlipBlob(q.id, q.blob, ym(d)), ...(q.memo ? { m: q.memo } : {}), ...(q.amount > 0 && Math.abs(q.amount - amt) > 0.005 ? { tot: q.amount } : {}) });
+          }
           putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || 'manual', ...(t ? {} : { r: '' }) });
           if (st.catManual && n) learn(n, c);
           closeModal(); toast(t ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกรายการแล้ว'); flush();
@@ -229,36 +252,97 @@ function txModal(id, preset = {}) {
   thumbs();
 }
 let onePick = null;
-function pickOne(fn) { onePick = fn; const el = $('#pick-one'); el.value = ''; el.click(); }
+function pickOne(fn, many = false) { onePick = fn; onePick.many = many; const el = $('#pick-one'); el.multiple = many; el.value = ''; el.click(); }
 
-async function showSlips(id) {
+const sameAmt = (a, b) => Math.abs((a || 0) - (b || 0)) < 0.005;
+const slipCap = (s, k, n) => [n > 1 ? `สลิป ${k + 1} จาก ${n}` : '', s.at ? dS(s.at.slice(0, 10)) + (s.at.length > 10 ? ' ' + s.at.slice(11) + ' น.' : '') : '',
+  s.tot && !sameAmt(s.tot, s.amt) ? `ยอดสลิป ${f2(s.tot)} · นับในรายการนี้ ${f2(s.amt)}` : s.amt ? 'ยอด ' + f2(s.amt) : '', s.m ? 'โน้ต: ' + esc(s.m) : ''].filter(Boolean).join(' · ');
+// Every slip of one entry, with what each one is. A slip taken off the entry is not deleted: it goes to "สลิปรอจับคู่".
+async function showSlips(id, start = 0) {
   const t = view().byId.get(id); if (!t || !(t.s || []).length) return;
-  try {
-    const urls = await Promise.all(t.s.map(slipUrl));
-    viewer(urls, 0, { onDelete: i => { putTx({ id: t.id, s: t.s.filter((_, k) => k !== i) }); toast('ลบสลิปออกจากรายการแล้ว'); } });
-  } catch (e) { fail(e); }
-}
-function attachTo(id) {
-  pickOne(async file => {
-    const t = view().byId.get(id); if (!t) return; toast('กำลังเตรียมรูป…');
-    const q = await quickSlip(file), dup = findDuplicate(q.hash, q.ref);
-    if (dup) return toast(`สลิปใบนี้เคยแนบแล้วกับรายการ ${dS(dup.d)} ${catName(dup.c)} ${f2(dup.a)}`, 5000);
-    putTx({ id, s: [...(t.s || []), { id: q.id, ref: q.ref, h: q.hash, at: '', amt: t.a, p: await addSlipBlob(q.id, q.blob, ym(t.d)) }] });
-    toast('แนบสลิปแล้ว'); flush();
+  const urls = await Promise.all(t.s.map(s => slipUrl(s).catch(() => '')));
+  viewer(t.s.map((s, k) => ({ url: urls[k], cap: slipCap(s, k, t.s.length) })), Math.min(start, t.s.length - 1), {
+    delLabel: 'เอาออกจากรายการนี้', onAdd: () => attachTo(id),
+    onDelete: i => {
+      const cur = view().byId.get(id), s = cur.s[i]; putTx({ id, s: cur.s.filter((_, k) => k !== i) });
+      const elsewhere = view().list.some(x => (x.s || []).some(y => y.id === s.id)) || pool().some(x => x.s[0].id === s.id);
+      if (!elsewhere) addPool(s, { d: s.at ? s.at.slice(0, 10) : cur.d, a: s.tot || s.amt || 0, n: s.m || '', why: `เอาออกจากรายการ ${dS(cur.d)} ${catName(cur.c)} ${f2(cur.a)}` });
+      toast(elsewhere ? 'เอาสลิปออกจากรายการนี้แล้ว (ยังแนบอยู่กับรายการอื่น)' : 'เอาสลิปออกจากรายการนี้แล้ว · เก็บไว้ที่ “สลิปรอจับคู่” ในหน้าอัปโหลดสลิป', 5000); flush();
+    },
   });
+}
+// Attach one or several slips straight to an entry. Each one is read properly (amount, time, memo) so the entry shows
+// what every slip is. A slip that already sits on another entry can be shared: one transfer that paid several entries.
+function attachTo(id) { pickOne(files => attachFiles(id, files), true); }
+async function attachFiles(id, files) {
+  let n = 0, extra = 0;
+  for (const file of files) {
+    let t = view().byId.get(id); if (!t) return;
+    toast(`กำลังอ่านสลิป ${files.length > 1 ? (files.indexOf(file) + 1) + ' จาก ' + files.length : ''}…`, 30000);
+    const q = await quickSlip(file), prior = findSlip(q.hash, q.ref), room = round2(t.a - (t.s || []).reduce((x, y) => x + (y.amt || 0), 0));
+    if (prior.some(r => r.tx.id === id)) { toast('สลิปใบนี้แนบกับรายการนี้อยู่แล้ว', 4000); continue; }
+    if (prior.length) { // already on another entry: share the same picture
+      $('#toast').hidden = true;
+      const ok = await confirmModal(`${ic('info')} สลิปใบนี้แนบอยู่กับรายการอื่นแล้ว`, `${prior.map(r => `${dL(r.tx.d)} · ${esc(catName(r.tx.c))} · ${f2(r.tx.a)}`).join('<br>')}<br><br>ถ้าสลิปใบเดียวจ่ายหลายรายการ แนบกับรายการนี้ด้วยได้ (${dL(t.d)} · ${esc(catName(t.c))} · ${f2(t.a)}) รูปเดียวกันจะแสดงในทุกรายการที่เกี่ยวข้อง`, 'แนบกับรายการนี้ด้วย');
+      if (!ok) continue; t = view().byId.get(id); const r0 = prior[0].rec, tot = r0.tot || round2(prior.reduce((x, r) => x + (r.rec.amt || 0), 0));
+      const full = Math.max(tot, r0.tot || 0), amt = room > 0.005 ? Math.min(room, full) : (t.s || []).length ? 0 : Math.min(t.a, full); // never more than the entry still lacks
+      putTx({ id, s: [...(t.s || []), { ...r0, amt, tot: full }] }); n++; if (!amt) extra++; continue;
+    }
+    const sl = await processFile(file, null, []); URL.revokeObjectURL(sl.url);
+    const amt = sl.amount > 0 && sl.amount <= room + 0.005 ? sl.amount : room > 0.005 ? room : (t.s || []).length ? 0 : t.a; // the slips of an entry never add up to more than the entry
+    if (!amt) extra++;
+    const rec = { id: sl.id, ref: sl.ref, h: sl.hash, at: sl.time && !sl.dateGuess ? sl.date + ' ' + sl.time : '', amt, p: await addSlipBlob(sl.id, sl.blob, ym(t.d)), ...(sl.memo ? { m: sl.memo } : {}), ...(sl.amount > 0 && !sameAmt(sl.amount, amt) ? { tot: sl.amount } : {}) };
+    t = view().byId.get(id); putTx({ id, s: [...(t.s || []), rec] }); unpool(sl.hash, sl.ref); n++;
+  }
+  if (n) { toast((n > 1 ? `แนบสลิปแล้ว ${n} ใบ` : 'แนบสลิปแล้ว') + (extra ? ' · รายการนี้มีสลิปครบยอดอยู่แล้ว ใบที่เพิ่มจึงแนบเป็นเอกสารประกอบ (ไม่นับยอดซ้ำ)' : ''), extra ? 6500 : 2600); flush(); } else if (!M) $('#toast').hidden = true;
+}
+// A slip that has just found its entry no longer waits in the pool.
+function unpool(hash, ref) { for (const p of pool()) { const r = p.s[0]; if ((hash && r.h === hash) || (ref && r.ref === ref)) delTx(p.id); } }
+// Choose the entry (or entries) for a waiting slip.
+async function poolModal(pid) {
+  const p = pool().find(x => x.id === pid); if (!p) return; const rec = p.s[0], url = await slipUrl(rec).catch(() => '');
+  const pseudo = { amount: p.a, date: p.d, memo: p.n, type: 'o', hash: rec.h, ref: rec.ref }; categorize(pseudo);
+  const { list, catById } = view(), rank = { agree: 0, unknown: 1, conflict: 2 };
+  const amts = [p.a, ...[...String(p.n || '').matchAll(/\d[\d,]*(?:\.\d{1,2})?/g)].map(m => parseAmount(m[0]))].filter(a => a > 0 && a <= p.a + 0.005); // what the slip could count for
+  const cands = list.filter(t => t.t === 'o' && catById.get(t.c)?.type !== 'wd' && Math.abs(dayDiff(t.d, p.d)) <= 1).map(t => ({ t, dd: Math.abs(dayDiff(t.d, p.d)), rel: relOf(pseudo, t), room: round2(t.a - (t.s || []).reduce((x, y) => x + (y.amt || 0), 0)) }))
+    .map(c => ({ ...c, hit: amts.find(a => c.room + 0.005 >= a && (sameAmt(c.t.a, a) || (c.t.p || []).some(x => sameAmt(x, a)))) || 0 })).map(c => ({ ...c, exact: c.hit > 0 })) // the slip's amount, or one written in its memo, is this entry or one of its parts, and still open
+    .sort((a, b) => (b.exact - a.exact) || rank[a.rel] - rank[b.rel] || a.dd - b.dd || b.room - a.room);
+  const suggest = c => c.hit || (c.room > 0.005 ? Math.min(c.room, p.a) : 0);
+  openModal(`<h2>${ic('slip')} เลือกรายการให้สลิปนี้</h2>
+   <div class="row" style="align-items:flex-start;flex-wrap:nowrap">${url ? `<img src="${url}" alt="สลิป" style="width:clamp(76px,24vw,110px);flex:none;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${url}">` : ''}
+    <div class="kv" style="flex:1;grid-template-columns:auto 1fr"><span>วันที่โอน</span><b>${dL(p.d)}${rec.at && rec.at.length > 10 ? ' ' + rec.at.slice(11) : ''}</b><span>ยอดรอจับคู่</span><b class="num">${f2(p.a)}</b><span>โน้ต</span><b>${esc(p.n || '-')}</b>${p.r ? `<span>เหตุผล</span><b style="font-weight:400">${esc(p.r)}</b>` : ''}</div></div>
+   <div class="sub" style="margin:10px 0 6px">รายการของวันเดียวกันและห่างกัน 1 วัน (รายการที่ยอดตรงหรือหมวดตรงกับโน้ตอยู่บนสุด)</div>
+   <div class="form" style="max-height:38vh;overflow:auto;flex:none">${cands.map(c => `<label class="cand"><input type="radio" name="pp" value="${c.t.id}" data-amt="${suggest(c)}"><div><b>${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}</b> ${c.exact ? '<span class="chip ok">ยอดตรง</span> ' : ''}${c.rel === 'agree' ? '<span class="chip ok">หมวดตรงกับโน้ต</span>' : ''}${c.dd ? ' <span class="chip warn">ต่างกัน 1 วัน</span>' : ''}
+     <div class="note">${c.t.n ? esc(c.t.n) + ' · ' : ''}${(c.t.s || []).length ? 'มีสลิปแล้ว ' + c.t.s.length + ' ใบ รวม ' + f2(c.t.a - c.room) : 'ยังไม่มีสลิป'}${c.room > 0.005 ? ' · ยังขาดอีก ' + f2(c.room) : ''}</div></div></label>`).join('') || '<div class="empty">ไม่มีรายการในวันนั้น</div>'}</div>
+   <label style="display:block;margin-top:10px">ยอดของสลิปที่นับในรายการนี้<input class="field num" id="pp-amt" inputmode="decimal" value="${p.a || ''}"></label>
+   <div class="note">ถ้าสลิปใบนี้จ่ายหลายรายการ ใส่เฉพาะยอดของรายการที่เลือก ส่วนที่เหลือจะรอจับคู่ต่อ</div>
+   <div class="err" id="m-err"></div><div class="row" style="justify-content:space-between"><button class="btn" data-m="del" data-w style="color:var(--bad)">ลบสลิปนี้ทิ้ง</button><span><button class="btn" data-m="close">ยกเลิก</button> <button class="btn pri" data-m="ok">แนบกับรายการที่เลือก</button></span></div>`, {
+    noFocus: true,
+    acts: {
+      zoom(el) { viewer([el.dataset.v]); },
+      del(el) { if (!el.dataset.armed) { el.dataset.armed = 1; el.textContent = 'กดอีกครั้งเพื่อยืนยันลบ'; return; } delTx(p.id); closeModal(); toast('ลบสลิปที่รอจับคู่แล้ว'); flush(); },
+      ok() {
+        const pick = $('input[name=pp]:checked', layer), amt = parseAmount($('#pp-amt').value), err = m => { $('#m-err').textContent = m; };
+        if (!pick) return err('เลือกรายการก่อน'); if (!(amt > 0)) return err('กรอกยอดให้ถูกต้อง'); if (p.a > 0 && amt > p.a + 0.005) return err('ยอดเกินยอดของสลิป (' + f2(p.a) + ')');
+        const t = view().byId.get(pick.value); if (!t) return err('ไม่พบรายการนี้แล้ว');
+        if ((t.s || []).some(x => x.id === rec.id)) return err('สลิปใบนี้แนบกับรายการนี้อยู่แล้ว');
+        const room = round2(t.a - (t.s || []).reduce((x, y) => x + (y.amt || 0), 0)); // the slips of an entry never add up to more than the entry
+        if (amt > room + 0.005) return err(room > 0.005 ? 'ยอดเกินที่รายการนี้ยังขาดอยู่ (' + f2(room) + ')' : 'รายการนี้มีสลิปครบยอดแล้ว เลือกรายการอื่น หรือเอาสลิปที่ไม่ใช่ออกจากรายการนั้นก่อน');
+        const tot = rec.tot || Math.max(p.a, amt), left = round2(p.a - amt);
+        putTx({ id: t.id, s: [...(t.s || []), { ...rec, amt, ...(sameAmt(tot, amt) ? {} : { tot }) }] });
+        if (left > 0.005) setPool(p.id, { a: left, s: [{ ...rec, tot }] }); else delTx(p.id);
+        closeModal(); toast(left > 0.005 ? `แนบแล้ว · สลิปนี้ยังเหลือ ${f2(left)} รอจับคู่` : 'แนบสลิปกับรายการแล้ว', 4500); flush();
+      },
+    },
+    onChange(el) { if (el.name === 'pp') $('#pp-amt').value = el.dataset.amt; },
+  }, true);
 }
 
 // ---------- slip batch ----------
-function redecide(except) {
-  const claimed = new Map(), claim = (id, amt) => { if (!claimed.has(id)) claimed.set(id, []); claimed.get(id).push(amt); };
-  for (const s of S.slips) {
-    if (s === except) continue;
-    if (s.choice?.kind === 'new' && s.type === 'o' && isClosed(s.date)) delete s.choice; // an old answer that the lock no longer allows
-    if (s.choice) { if (s.choice.kind === 'attach') claim(s.choice.id, s.amount); continue; }
-    s.dec = decide(s, claimed, S.slips); if (s.dec.kind === 'attach') claim(s.dec.target.id, s.amount);
-  }
+function redecide() {
+  for (const s of S.slips) if (s.choice?.kind === 'new' && s.type === 'o' && isClosed(s.date)) delete s.choice; // an old answer that the lock no longer allows
+  decideAll(S.slips); // all waiting slips are matched together, strongest evidence first
   persistQueue();
-  return claimed;
 }
 // Rows still waiting (not saved yet) survive closing the app: kept on this device until reviewed or cleared.
 const persistQueue = debounce(() => { idbSet('kv', 'reviewQueue', S.slips.map(s => { const { url, dec, res, fresh, ...rest } = s; return rest; })).catch(() => { }); }, 600);
@@ -290,8 +374,7 @@ async function handleSlipFiles(files) {
     } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
     S.busy.done++;
     try { // one bad picture must never stall the rest of the batch
-      redecide();
-      if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { render(); lastDraw = Date.now(); } // big batches: redraw sparingly
+      if (Date.now() - lastDraw > 1500 || S.slips.length < 12) { redecide(); render(); lastDraw = Date.now(); } // big batches: re-match and redraw sparingly
       else { const bar = $('.prog i'); if (bar) bar.style.width = (S.busy.done / S.busy.total * 100).toFixed(0) + '%'; }
     } catch (e) { console.error(e); }
   };
@@ -378,15 +461,15 @@ function memoAskModal(slip, after) {
 }
 const memoOpts = (sug, sel) => sug.map((r, i) => `<label class="cand"><input type="radio" name="kc" value="${r.c}" ${sel ? (sel === r.c ? 'checked' : '') : ''}><div><b>${esc(catName(r.c))}</b> ${confCell(r)}<div class="note">${esc(r.why)}</div></div></label>`).join('') || '<div class="sub">ไม่มีหมวดที่ใกล้เคียง เลือกหมวดจากรายการด้านล่าง</div>';
 function askModal(slip, after) {
-  const others = new Map(); for (const x of S.slips) { if (x === slip) continue; const id = x.choice?.kind === 'attach' ? x.choice.id : (!x.choice && x.dec?.kind === 'attach' ? x.dec.target.id : null); if (id) { if (!others.has(id)) others.set(id, []); others.get(id).push(x.amount); } }
-  const d = decide(slip, others, S.slips);
+  const d = decideFor(slip, S.slips);
   const cands = d.cands || []; const cur = slip.choice || (d.kind === 'attach' ? { kind: 'attach', id: d.target.id } : d.twin ? { kind: 'skip' } : null);
   const opt = (val, body, on) => `<label class="cand"><input type="radio" name="ask" value="${val}" ${on ? 'checked' : ''}><div>${body}</div></label>`;
+  const relChip = c => { const r = c.rel || relOf(slip, c.t); return r === 'agree' ? ' <span class="chip ok">หมวดตรงกับโน้ต</span>' : r === 'conflict' ? ' <span class="chip bad">โน้ตเป็นคนละหมวด</span>' : ''; };
   openModal(`<h2>${ic('warn')} ตรวจสอบก่อนบันทึก</h2>
    <div class="alert warn">${ic('warn')}<div><b>${d.covered ? 'สลิปย้อนหลัง: ไม่พบรายการที่ยอดตรงกัน' : 'สลิปนี้อาจเป็นรายการที่บันทึกไว้แล้ว'}</b><span class="sub">${esc(d.why || slip.dec?.why || '')}</span></div></div>
    <div class="row" style="align-items:flex-start;flex-wrap:nowrap"><img src="${slip.url}" alt="สลิป" style="width:110px;border-radius:8px;border:1px solid var(--line);cursor:zoom-in" data-m="zoom" data-v="${slip.url}">
     <div class="kv" style="flex:1"><span>วันที่ในสลิป</span><b>${dL(slip.date)}${slip.time ? ' ' + slip.time : ''}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount)}</b><span>โน้ต</span><b>${esc(slip.memo || '-')}</b></div></div>
-   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.loose ? `<span class="chip mute">${c.dd ? 'ต่างกัน 1 วัน' : 'วันเดียวกัน'} · ยังมีที่ว่างพอสำหรับยอดนี้</span>` : c.sub ? '<span class="chip warn">รวมอยู่ในยอดนี้ได้</span>' : c.part ? '<span class="chip warn">ตรงกับยอดย่อย</span>' : c.dd === 0 ? '<span class="chip ok">วันเดียวกัน</span>' : `<span class="chip warn">ต่างกัน ${c.dd} วัน</span>`}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
+   <div class="form">${cands.map(c => opt('a:' + c.t.id, `<b>แนบสลิปเข้ารายการนี้</b> ${c.twin ? '<span class="chip bad">มีสลิปเวลาเดียวกันแล้ว</span>' : c.loose ? `<span class="chip mute">${c.dd ? 'ต่างกัน 1 วัน' : 'วันเดียวกัน'} · ยังมีที่ว่างพอสำหรับยอดนี้</span>` : `<span class="chip ${c.dd === 0 && c.exact ? 'ok' : 'warn'}">${c.sub ? 'รวมอยู่ในยอดนี้ได้' : c.part ? 'ยอดตรงกับยอดย่อย' : 'ยอดตรง'} · ${c.dd === 0 ? 'วันเดียวกัน' : 'ต่างกัน ' + c.dd + ' วัน'}</span>`}${relChip(c)}<div class="note">${dL(c.t.d)} · ${esc(catName(c.t.c))} · ${f2(c.t.a)}${c.t.n ? ' · ' + esc(c.t.n) : ''}${(c.t.s || []).length ? ' · มีสลิปแล้ว ' + c.t.s.length + ' ใบ' : ''}</div>`, cur?.kind === 'attach' && cur.id === c.t.id)).join('')}
     ${d.locked ? `<div class="alert info">${ic('info')}<div><b>ลงเป็นรายการใหม่ไม่ได้ในช่วงนี้</b><span class="sub">ยอดถึงวันที่ ${DB.settings.lockDate ? dL(DB.settings.lockDate) : 'สุดท้ายของ Excel'} ปิดและตรงกับบัญชีจริงแล้ว สลิปย้อนหลังจึงแนบได้อย่างเดียว ถ้ายังไม่รู้ว่ารวมอยู่ในรายการไหน กดยกเลิกเพื่อเก็บไว้ในกลุ่มรอตรวจสอบก่อน · ถ้ารายจ่ายนี้ตกหล่นจาก Excel จริง ให้เลื่อนวันล็อกยอดในหน้าตั้งค่า</span></div></div>` : opt('new', '<b>เป็นคนละรายการ บันทึกเป็นรายการใหม่</b> <span class="chip warn">ยอดคงเหลือจะลดลง ' + f2(slip.amount) + '</span>', cur?.kind === 'new')}${opt('skip', '<b>ข้ามสลิปใบนี้ ไม่บันทึก</b>', cur?.kind === 'skip')}</div>
    <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="confirm">ยืนยัน</button></div>`, {
     noFocus: true,
@@ -395,6 +478,9 @@ function askModal(slip, after) {
       confirm() {
         const v = $('input[name=ask]:checked', layer)?.value; if (!v) { $('#m-err').textContent = 'เลือกหนึ่งข้อก่อนยืนยัน'; return; }
         slip.choice = v.startsWith('a:') ? { kind: 'attach', id: v.slice(2) } : { kind: v };
+        // a memo the system could not place at all: remember which category the user put it with
+        const t = slip.choice.kind === 'attach' && view().byId.get(slip.choice.id);
+        if (t && slip.memo && slip.memo.length >= 3 && !slip.multi && !slip.catManual && !(slip.alts || []).some(g => g.s >= 0.5)) learn(slip.memo, t.c);
         closeModal(); redecide(); render(); after?.();
       },
     },
@@ -410,12 +496,20 @@ async function saveSlips() {
     for (const s of ready) {
       const k = s.choice?.kind || s.dec.kind;
       if (!paths.has(s.imgId)) paths.set(s.imgId, await addSlipBlob(s.imgId, s.blob, ym(s.date)));
-      const rec = { id: s.imgId, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: paths.get(s.imgId), ...(s.split ? { sp: s.split.n } : {}) };
-      if (k === 'attach') { const t = view().byId.get(s.choice?.id || s.dec.target.id); putTx({ id: t.id, s: [...(t.s || []), rec] }); nAtt++; }
+      // what the slip itself says travels with it: its memo, and its full amount when only part of it counts here
+      const memo = s.split ? s.split.memo : s.memo, tot = s.split ? s.split.total : 0;
+      const rec = { id: s.imgId, ref: s.ref, h: s.hash, at: s.time ? s.date + ' ' + s.time : '', amt: s.amount, p: paths.get(s.imgId), ...(s.split ? { sp: s.split.n } : {}), ...(memo ? { m: memo } : {}), ...(tot ? { tot } : {}) };
+      if (k === 'attach') {
+        const t = view().byId.get(s.choice?.id || s.dec.target.id), mine = (t.s || []).find(x => x.id === rec.id);
+        // two parts of one slip that land on the same entry are one attachment, not the same picture twice
+        const join = x => { const y = { ...x, amt: round2((x.amt || 0) + rec.amt) }; if (y.tot && sameAmt(y.tot, y.amt)) delete y.tot; return y; };
+        putTx({ id: t.id, s: mine ? t.s.map(x => x === mine ? join(x) : x) : [...(t.s || []), rec] }); nAtt++;
+      }
       else {
         putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' });
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
+      unpool(s.hash, s.ref);
     }
     const keepUrls = new Set(); S.slips.forEach(s => { if (state.get(s) === 'hold') keepUrls.add(s.url); });
     S.slips.forEach(s => { if (state.get(s) !== 'hold' && !keepUrls.has(s.url)) URL.revokeObjectURL(s.url); });
@@ -544,7 +638,8 @@ const ACT = {
   vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
-  slipview(el) { showSlips(el.dataset.v); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
+  slipview(el) { showSlips(el.dataset.v).catch(fail); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
+  'pool-pick'(el) { poolModal(el.dataset.v).catch(fail); return false; }, 'pool-more'() { S.poolShow = (S.poolShow || 20) + 60; },
   zoom(el) { viewer([el.dataset.v]); return false; },
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
@@ -604,7 +699,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'pick-slips') return handleSlipFiles(t.files);
-  if (t.id === 'pick-one') { const f = t.files[0], fn = onePick; onePick = null; if (f && fn) Promise.resolve(fn(f)).catch(fail); return; }
+  if (t.id === 'pick-one') { const fs = [...t.files], fn = onePick; onePick = null; if (fs.length && fn) Promise.resolve(fn(fn.many ? fs : fs[0])).catch(fail); return; }
   if (t.id === 'pick-xlsx') { if (t.files[0]) importXlsx(t.files[0]); return; }
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
   if (M && layer.contains(t)) return M.onChange?.(t);

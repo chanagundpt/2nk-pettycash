@@ -1,7 +1,7 @@
 // Import the existing "เงินออฟฟิส" workbook: every sheet named like "Nov_26(เงินออฟฟิส)".
 // Columns: A date, B category, C money in, D money out, E note. K4 = opening balance of that month.
-import { DB, view, putCat, putManyTx, setSettings } from './store.js?v=1201d';
-import { loadScript, round2, nz } from './util.js?v=1201d';
+import { DB, view, putCat, putManyTx, setSettings } from './store.js?v=1203a';
+import { loadScript, round2, nz } from './util.js?v=1203a';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const val = cell => {
