@@ -1,30 +1,28 @@
-/* 2NK petty cash — theme A "emerald", sidebar layout. Light tokens first, dark tokens below. */
+/* 2NK petty cash — theme B "night", sidebar layout. Dark is the default (also for "auto"); light is the option. */
 :root{
-  --bg:#f1f5f3;--surface:#fff;--surface2:#f5f8f7;--line:#dfe6e3;--text:#12211d;--muted:#62736e;
-  --pri:#0f7a63;--pri-ink:#fff;--pri-soft:#dbf0e9;--pri-text:#0b5c4a;
-  --nav-bg:#fff;--nav-text:#34453f;--nav-act-bg:#dbf0e9;--nav-act:#0b5c4a;
-  --c-in:#2a78d6;--c-out:#e8702a;--ok:#15803d;--ok-soft:#dcf3e3;--bad:#c5281c;--bad-soft:#fdecea;--warn:#a15c00;--warn-soft:#fff1d6;
-  --r:14px;--rs:9px;--shadow:0 1px 2px rgba(16,40,34,.06),0 4px 14px rgba(16,40,34,.05);
-  --font:"Anuphan","Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light;
+  --bg:#0f0e14;--surface:#1b1920;--surface2:#25212a;--line:#2f2a33;--text:#f3eff1;--muted:#9c949b;
+  --pri:#05dd8b;--pri-ink:#04170f;--pri-soft:#123c2d;--pri-text:#3ef0a6;
+  --nav-bg:#19121a;--nav-text:#bdb3b9;--nav-act-bg:#f4f2f3;--nav-act:#141116;
+  --pill-bg:#2a2429;--pill-act-bg:#f4f2f3;--pill-act:#141116;
+  --c-in:#6e9bff;--c-out:#ff9a5c;--ok:#05dd8b;--ok-soft:#113a2b;--bad:#ff6f6a;--bad-soft:#3b1719;--warn:#ffc35a;--warn-soft:#3a2c12;
+  --r:22px;--rs:14px;--rp:999px;--shadow:none;
+  --backdrop:radial-gradient(1100px 560px at 18% -12%,#33212a 0%,rgba(51,33,42,0) 62%),linear-gradient(180deg,#1b1419 0%,#0f0e14 46%);
+  --font:"Plus Jakarta Sans","Anuphan","Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark;
 }
-@media (prefers-color-scheme:dark){:root:not([data-mode="light"]){
-  --bg:#0d1513;--surface:#15201d;--surface2:#1a2724;--line:#283733;--text:#e6efec;--muted:#8fa39d;
-  --pri:#35b896;--pri-ink:#04241b;--pri-soft:#163a31;--pri-text:#7fdcc2;
-  --nav-bg:#111b18;--nav-text:#a9bab5;--nav-act-bg:#163a31;--nav-act:#8fe3cb;
-  --c-in:#5b9df0;--c-out:#f08a4b;--ok:#4cc77a;--ok-soft:#143523;--bad:#ff8375;--bad-soft:#3d1a16;--warn:#f1b24a;--warn-soft:#3a2a0c;
-  --shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}}
-:root[data-mode="dark"]{
-  --bg:#0d1513;--surface:#15201d;--surface2:#1a2724;--line:#283733;--text:#e6efec;--muted:#8fa39d;
-  --pri:#35b896;--pri-ink:#04241b;--pri-soft:#163a31;--pri-text:#7fdcc2;
-  --nav-bg:#111b18;--nav-text:#a9bab5;--nav-act-bg:#163a31;--nav-act:#8fe3cb;
-  --c-in:#5b9df0;--c-out:#f08a4b;--ok:#4cc77a;--ok-soft:#143523;--bad:#ff8375;--bad-soft:#3d1a16;--warn:#f1b24a;--warn-soft:#3a2a0c;
-  --shadow:0 1px 2px rgba(0,0,0,.4);color-scheme:dark}
+:root[data-mode="light"]{
+  --bg:#f3f1f2;--surface:#fff;--surface2:#f3f0f2;--line:#e7e2e5;--text:#17131a;--muted:#6f676e;
+  --pri:#05d585;--pri-ink:#04170f;--pri-soft:#d8f8ea;--pri-text:#07854f;
+  --nav-bg:#1d1519;--nav-text:#c4bac0;--nav-act-bg:#f4f2f3;--nav-act:#141116;
+  --pill-bg:#ece8eb;--pill-act-bg:#17131a;--pill-act:#fff;
+  --c-in:#2f63e0;--c-out:#e8702a;--ok:#08955c;--ok-soft:#d8f8ea;--bad:#d2352b;--bad-soft:#fdecea;--warn:#a15c00;--warn-soft:#fff1d6;
+  --shadow:0 1px 2px rgba(23,19,26,.05),0 6px 20px rgba(23,19,26,.05);
+  --backdrop:linear-gradient(180deg,#f6f4f5,#efecee);color-scheme:light}
 
 *{box-sizing:border-box}
 html,body,#root{height:100%;margin:0}
 /* the app is one fixed screen: nothing drags past the edges, no pinch or double-tap zoom; only inner panels scroll */
 html,body{position:fixed;inset:0;width:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y}
-body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.5;-webkit-text-size-adjust:100%}
+body{background:var(--bg);background-image:var(--backdrop);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.5;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
@@ -45,7 +43,7 @@ a{color:var(--pri-text)}
 .btn.pri:hover{filter:brightness(1.08)}
 .btn.sm{padding:5px 10px;font-size:13px}
 .btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
-:root[data-mode="dark"] .btn.bad{color:#2a0905}
+:root:not([data-mode="light"]) .btn.bad{color:#2a0905}
 .btn.ghost{border-style:dashed;color:var(--muted);background:none;font-weight:400}
 .sbx{display:inline-grid;grid-template-columns:auto auto;column-gap:4px;vertical-align:middle}
 .sbx>.add{padding-inline:8px}.sbx>.one{grid-column:1/-1}
@@ -169,7 +167,7 @@ textarea.field{resize:vertical;min-height:70px}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px}
 .thumbs figure{margin:0;position:relative}
 .thumbs img{width:84px;height:112px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block;background:var(--surface2)}
-.thumbs button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;padding:0;font-size:13px;line-height:1}
+.thumbs figure>button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;padding:0;font-size:13px;line-height:1}
 /* modal / toast */
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:60;padding:16px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 .modal{background:var(--surface);border-radius:var(--r);border:1px solid var(--line);width:min(480px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:20px;display:flex;flex-direction:column;gap:14px}
@@ -229,17 +227,75 @@ textarea.field{resize:vertical;min-height:70px}
 .vscroll .vwrap{border:0;background:none;padding:0;max-width:900px;margin:0 auto}
 .stepper button[disabled]{opacity:.35;cursor:default}
 
+
+/* ---- theme B: pill buttons and tabs, white active pill, soft dark cards (after the base rules, before the phone rules) ---- */
+.nav{border-right:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding:18px 14px}
+.nav .brand-t b{color:#fff}
+.logo{border-radius:50%;background:var(--pri);color:var(--pri-ink)}
+.nav a{border-radius:var(--rp);padding:10px 14px}
+.nav a:hover{background:rgba(255,255,255,.07)}
+.nav a[aria-current="page"]{background:var(--nav-act-bg);color:var(--nav-act)}
+.nav .btn.pri{border-radius:var(--rp);padding:11px}
+.who{border-top-color:rgba(255,255,255,.08)}.ava{background:rgba(255,255,255,.1);color:#fff}
+.btn{border-radius:var(--rp);background:var(--surface2);border-color:var(--line);padding:8px 16px}
+.btn:hover{background:color-mix(in srgb,var(--surface2) 80%,var(--text) 8%)}
+.btn.sm{padding:5px 12px}
+.btn.ghost{background:none}
+.btn.link{background:none}
+.pills{border-radius:var(--rp);background:var(--pill-bg);border-color:transparent;padding:4px}
+.pills button{border-radius:var(--rp);padding:6px 14px}
+.pills button[aria-pressed="true"]{background:var(--pill-act-bg);color:var(--pill-act);box-shadow:none}
+.stepper{border-radius:var(--rp);background:var(--surface2)}
+.card{border-radius:var(--r);padding:20px 22px}
+.alert{border-radius:var(--r)}
+.field{border-radius:12px;background:var(--surface2);border-color:var(--line)}
+.field:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 22%,transparent)}
+.chip{padding:2px 11px}
+.hero{border-color:color-mix(in srgb,var(--pri) 28%,var(--line))}
+.hero .big{letter-spacing:-.01em}
+.kpi .v{letter-spacing:-.01em}
+h1{letter-spacing:-.01em}
+.modal{border-radius:var(--r);padding:22px}
+.cand{border-radius:16px}
+.step{border-radius:16px}
+.drop{border-radius:var(--r)}
+.meter{border:0}
+.tbl tbody tr:hover{background:color-mix(in srgb,var(--surface2) 70%,transparent)}
+.toast{background:var(--pill-act-bg);color:var(--pill-act)}
+.tip{background:var(--pill-act-bg);color:var(--pill-act)}
+.upbar,.updone{border-radius:var(--r)}
+.sr img,.thumbs img,.dropgrid img{border-radius:12px}
+
+/* ---- glass: see-through cards with a lit top edge over a softly glowing backdrop.
+   Blur is used only on things that float over content (modal, toast, mobile bars), so scrolling stays smooth. ---- */
+:root{--glass:linear-gradient(155deg,rgba(255,255,255,.075),rgba(255,255,255,.022) 60%);--glass-line:rgba(255,255,255,.085);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.07);--glass-float:rgba(30,26,34,.72);
+  --backdrop:radial-gradient(900px 520px at 12% -10%,rgba(112,52,78,.42) 0%,transparent 62%),radial-gradient(760px 520px at 100% 108%,rgba(5,221,139,.11) 0%,transparent 60%),radial-gradient(620px 420px at 78% 8%,rgba(90,80,170,.13) 0%,transparent 62%),linear-gradient(180deg,#1a1419 0%,#0f0e14 50%)}
+:root[data-mode="light"]{--glass:linear-gradient(155deg,rgba(255,255,255,.86),rgba(255,255,255,.66));--glass-line:rgba(255,255,255,.9);
+  --glass-hi:inset 0 1px 0 #fff,0 1px 2px rgba(23,19,26,.04),0 8px 24px rgba(23,19,26,.06);--glass-float:rgba(255,255,255,.78);
+  --backdrop:radial-gradient(900px 520px at 10% -10%,rgba(214,170,190,.35) 0%,transparent 62%),radial-gradient(760px 520px at 100% 108%,rgba(5,213,133,.14) 0%,transparent 60%),linear-gradient(180deg,#f6f4f5,#eeebed)}
+.card{background:var(--glass);border-color:var(--glass-line);box-shadow:var(--glass-hi)}
+.hero{background:linear-gradient(155deg,color-mix(in srgb,var(--pri) 13%,transparent),rgba(255,255,255,.02) 65%);box-shadow:var(--glass-hi)}
+.nav{background:color-mix(in srgb,var(--nav-bg) 72%,transparent);border-right-color:var(--glass-line)}
+:root[data-mode="light"] .nav{background:var(--nav-bg)}
+.ov{background:rgba(8,6,10,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.modal{background:var(--glass-float);border-color:var(--glass-line);box-shadow:var(--glass-hi),0 24px 60px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3)}
+:root[data-mode="light"] .modal{box-shadow:var(--glass-hi),0 24px 60px rgba(23,19,26,.14)}
+.toast{background:color-mix(in srgb,var(--pill-act-bg) 88%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.field{background:color-mix(in srgb,var(--surface2) 70%,transparent)}
+.pills{background:color-mix(in srgb,var(--pill-bg) 78%,transparent)}
+
 @media (max-width:860px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
   .nav{display:none}
-  .mhead{display:flex;align-items:center;gap:10px;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top,0px));background:var(--surface);border-bottom:1px solid var(--line)}
+  .mhead{display:flex;align-items:center;gap:10px;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top,0px));background:color-mix(in srgb,var(--nav-bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;border-bottom:1px solid rgba(255,255,255,.06)}
   .mhead b{flex:1;font-size:15px}
-  .mhead button{border:0;background:none;color:var(--muted);padding:6px;display:grid}
-  .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));position:relative;z-index:5}
-  .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);padding:4px 0;cursor:pointer;font-weight:500;text-decoration:none}
-  .tabs a[aria-current="page"]{color:var(--pri-text);font-weight:700}
-  .tabs a.fab span{background:var(--pri);color:var(--pri-ink);width:34px;height:26px;border-radius:13px;display:grid;place-items:center}
-  .tabs a.fab{color:var(--pri-text);font-weight:700}
+  .mhead button{border:0;background:none;color:var(--nav-text);padding:6px;display:grid}
+  .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--nav-bg);border-top:1px solid rgba(255,255,255,.06);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));position:relative;z-index:5}
+  .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--nav-text);padding:4px 0;cursor:pointer;font-weight:500;text-decoration:none}
+  .tabs a[aria-current="page"]{color:#fff;font-weight:700}
+  .tabs a.fab span{background:var(--pri);color:var(--pri-ink);width:40px;height:28px;border-radius:14px;display:grid;place-items:center}
+  .tabs a.fab{color:var(--pri);font-weight:700}
   /* iOS zooms the page when a focused field is smaller than 16px */
   input.field,select.field,textarea.field,.field{font-size:16px}
   .page,.card,.modal{max-width:100%}

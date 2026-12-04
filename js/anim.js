@@ -7,7 +7,7 @@
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 export const motionOff = () => !mq || mq.matches;
 
-const HOLD = 15000, LIFE = 3200, MAX = 48, STEP_CAP = 12;
+const HOLD = 15000, LIFE = 2400, MAX = 30, STEP_CAP = 10; // fewer, quicker steps: the page settles sooner and stays smooth
 let want = 0, until = 0, cleanT = 0, lastBadge = null;
 
 export const requestAnim = () => { want = Date.now(); };          // the user just asked for a different view
@@ -57,7 +57,7 @@ export function frameText(final, p) {
     return (v * p).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: tok.includes(',') });
   });
 }
-export function countUp(el, delay = 250, dur = 1600) {
+export function countUp(el, delay = 150, dur = 1100) {
   if (el.children.length) return;                                                             // plain text only
   const final = el.textContent; const nums = final.match(NUM);
   if (!nums || !nums.some(t => parseFloat(t.replace(/,/g, '')) > 0)) return;
