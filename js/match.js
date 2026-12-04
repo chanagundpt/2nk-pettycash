@@ -2,8 +2,8 @@
 // Signals, strongest first: (1) corrections the user made before, (2) category names and their keywords,
 // (3) generic synonyms (Thai/English spellings), (4) labels learned from past notes ("The Mall=1700"),
 // (5) how often this exact amount went to a category. Fuzzy matching tolerates typos.
-import { DB, view, revision } from './store.js?v=1204e';
-import { nz, fmt } from './util.js?v=1204e';
+import { DB, view, revision } from './store.js?v=1204f';
+import { nz, fmt } from './util.js?v=1204f';
 
 // OCR often drops Thai tone marks and confuses similar vowels, so matching ignores both (น้ำดื่ม = นำดืม, ตีกลับ = ติกลับ)
 const mz = s => nz(s).replace(/[\u0e47-\u0e4e]/g, '').replace(/\u0e35/g, '\u0e34').replace(/\u0e37/g, '\u0e36').replace(/\u0e39/g, '\u0e38'); // also long/short vowel pairs OCR mixes up (ี/ิ, ื/ึ, ู/ุ)
