@@ -60,3 +60,8 @@
   .navpill.go{transition:transform .9s cubic-bezier(.16,1,.3,1),width .9s cubic-bezier(.16,1,.3,1),height .9s cubic-bezier(.16,1,.3,1);will-change:transform}
   .nav.glide a,.tabs.glide a,.pills.glide button{transition:color .6s ease}
 }
+@media (prefers-reduced-motion:no-preference){
+  .pills.mo-slide{transition:transform .9s cubic-bezier(.16,1,.3,1)}
+  @keyframes mo-swap{from{opacity:0;transform:translate3d(10px,0,0)}}
+  .mo-swap{animation:mo-swap .7s cubic-bezier(.16,1,.3,1) .1s backwards}
+}

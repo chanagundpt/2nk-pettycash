@@ -113,6 +113,18 @@ function glide(root) {
   }
   // pill switches (month / year / range, filters, tabs): same slide inside each group
   const page = root.querySelector('.page')?.dataset.page || '';
+  // the period bar sits at the right edge: the date boxes are wider than the month stepper, so the switch
+  // moves left when "range" is chosen. Slide it there from where it was instead of letting it jump.
+  const pb = root.querySelector('.pbar'), sw = pb?.querySelector('.pills');
+  if (sw) {
+    const x = sw.getBoundingClientRect().left, prev = glidePos['pbar:' + page], kind = pb.querySelector('.range') ? 'range' : 'step';
+    if (prev && prev.kind !== kind && Math.abs(prev.x - x) > 1 && !motionOff()) {
+      sw.style.transform = `translate3d(${prev.x - x}px,0,0)`; void sw.offsetWidth;
+      sw.classList.add('mo-slide'); requestAnimationFrame(() => { sw.style.transform = ''; });
+      const other = pb.querySelector('.range,.stepper'); if (other) other.classList.add('mo-swap');
+    }
+    glidePos['pbar:' + page] = { x, kind };
+  }
   root.querySelectorAll('.pills').forEach((box, i) => {
     const btns = [...box.querySelectorAll(':scope > button')], on = btns.find(b => b.getAttribute('aria-pressed') === 'true');
     const key = 'p:' + page + ':' + i + ':' + btns.length;
