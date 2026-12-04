@@ -1,22 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1204h';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1204h';
-import { GH } from './github.js?v=1204h';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1204h';
-import { match } from './match.js?v=1204h';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1204h';
-import { parseWorkbook, applyImport } from './importer.js?v=1204h';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1204h';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1204h';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1204i';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1204i';
+import { GH } from './github.js?v=1204i';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1204i';
+import { match } from './match.js?v=1204i';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1204i';
+import { parseWorkbook, applyImport } from './importer.js?v=1204i';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1204i';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1204i';
 
-import * as storeMod from './store.js?v=1204h';
-import * as viewsMod from './views.js?v=1204h';
-import * as slipMod from './slip.js?v=1204h';
+import * as storeMod from './store.js?v=1204i';
+import * as viewsMod from './views.js?v=1204i';
+import * as slipMod from './slip.js?v=1204i';
 
-import { idbGet, idbSet } from './idb.js?v=1204h';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1204h';
-import * as animMod from './anim.js?v=1204h';
+import { idbGet, idbSet } from './idb.js?v=1204i';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1204i';
+import * as animMod from './anim.js?v=1204i';
 const root = $('#root'), layer = $('#layer');
+watchPills(layer);
 
 // ---------- small UI helpers ----------
 let toastT;
@@ -197,7 +198,7 @@ function txModal(id, preset = {}) {
   openModal(`<h2>${t ? 'แก้ไขรายการ' : 'บันทึกรายการ'}</h2>
    ${t?.r ? `<div class="alert">${ic('warn')}<div><b>ต้องตรวจสอบ</b><span class="sub">${esc(t.r)}</span></div><button class="btn sm" data-m="ok" data-w>ยืนยันว่าถูกต้อง</button></div>` : ''}
    <div class="form"><div class="pills" style="align-self:flex-start"><button data-m="type" data-v="o" aria-pressed="${st.type === 'o'}">จ่ายออก</button><button data-m="type" data-v="i" aria-pressed="${st.type === 'i'}">รับเข้า</button></div>
-   <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label>เวลา (ไม่บังคับ ใช้เรียงลำดับในวัน)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : ''}"></label></div>
+   <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label title="ไม่บังคับ ใช้เรียงลำดับรายการในวันเดียวกัน">เวลา (ไม่บังคับ)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : ''}"></label></div>
    <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || '')}"></label>
    <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c, st.type)}</select></label><div class="note" id="m-hint"></div>
    <div><div class="sub" style="margin-bottom:6px">สลิป</div><div class="thumbs" id="m-thumbs"></div></div>

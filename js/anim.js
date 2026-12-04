@@ -148,3 +148,27 @@ if (typeof window !== 'undefined') window.addEventListener('resize', () => {
     glidePos[key] = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight, id: on.dataset.go };
   }
 });
+
+// ---------- pill switches inside pop-ups ----------
+// Pop-ups flip aria-pressed in place instead of redrawing, so watch for that and slide the pill.
+function pillTo(box, animate) {
+  let pill = box.querySelector(':scope > .navpill');
+  const on = [...box.querySelectorAll(':scope > button')].find(b => b.getAttribute('aria-pressed') === 'true');
+  if (!pill) { pill = document.createElement('span'); pill.className = 'navpill'; pill.setAttribute('aria-hidden', 'true'); box.prepend(pill); box.classList.add('glide'); animate = false; }
+  if (!on || !shown(on)) { pill.style.opacity = '0'; return; }
+  pill.style.opacity = '';
+  if (animate && !motionOff()) pill.classList.add('go'); else pill.classList.remove('go');
+  pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px';
+  pill.style.transform = `translate3d(${on.offsetLeft}px,${on.offsetTop}px,0)`;
+}
+export function watchPills(host) {
+  new MutationObserver(list => {
+    const fresh = new Set(), moved = new Set();
+    for (const m of list) {
+      if (m.type === 'childList') m.addedNodes.forEach(n => n.querySelectorAll && n.querySelectorAll('.pills').forEach(b => fresh.add(b)));
+      else if (m.attributeName === 'aria-pressed') { const b = m.target.parentElement; if (b?.classList.contains('pills')) moved.add(b); }
+    }
+    fresh.forEach(b => pillTo(b, false));
+    moved.forEach(b => { if (!fresh.has(b)) pillTo(b, true); });
+  }).observe(host, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed'] });
+}

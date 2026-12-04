@@ -302,6 +302,12 @@ h1{letter-spacing:-.01em}
 .pills .navpill{background:var(--pill-act-bg);box-shadow:0 4px 14px rgba(0,0,0,.18)}
 .pills.glide button{position:relative;z-index:1}
 .pills.glide button[aria-pressed="true"]{background:none;box-shadow:none}
+/* pop-up forms: every box the same height, labels on one line, boxes lined up along their bottoms */
+.form label{gap:6px;font-size:12.5px}
+.form .two>label{justify-content:space-between}
+.form input.field:not([type=checkbox]):not([type=radio]):not([type=file]),.form select.field{height:42px;min-height:0;padding-block:0;padding-inline:14px;border-radius:12px}
+.form>.pills,.modal .pills{height:42px;padding:3px;align-items:stretch}
+.modal .pills button{display:flex;align-items:center;padding-block:0;padding-inline:16px}
 /* the period bar: switch, month stepper and date boxes all share one height so swapping them does not jump */
 .pbar{--ctl-h:40px}
 .pbar .pills{height:var(--ctl-h);padding:3px;align-items:stretch}
