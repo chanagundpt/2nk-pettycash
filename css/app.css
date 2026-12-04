@@ -298,6 +298,17 @@ h1{letter-spacing:-.01em}
 .navpill{position:absolute;left:0;top:0;z-index:0;border-radius:var(--rp);background:var(--nav-act-bg);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.25);pointer-events:none}
 .nav.glide a,.tabs.glide a{position:relative;z-index:1}
 .nav.glide a[aria-current="page"]{background:none}
+.pills{position:relative}
+.pills .navpill{background:var(--pill-act-bg);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.pills.glide button{position:relative;z-index:1}
+.pills.glide button[aria-pressed="true"]{background:none;box-shadow:none}
+/* the period bar: switch, month stepper and date boxes all share one height so swapping them does not jump */
+.pbar{--ctl-h:40px}
+.pbar .pills{height:var(--ctl-h);padding:3px;align-items:stretch}
+.pbar .pills button{display:flex;align-items:center;padding-block:0}
+.pbar .stepper{height:var(--ctl-h)}
+.pbar .stepper button{height:100%;align-items:center;padding-inline:12px}
+.pbar .range .field{height:var(--ctl-h);min-height:0;padding-block:0;border-radius:var(--rp);padding-inline:14px}
 .tabs .navpill{background:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);border-radius:16px}
 
 @media (max-width:860px){
@@ -334,6 +345,7 @@ h1{letter-spacing:-.01em}
   .upbar{left:16px;right:16px;width:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
   .updone{flex-wrap:wrap}
   /* the two dates share the full width equally, each on one line */
+  .pbar{--ctl-h:44px}
   .range{flex:1 1 100%}
   .range .sub{flex:none}
   #r-from,#r-to{padding-left:6px;padding-right:6px;height:44px}

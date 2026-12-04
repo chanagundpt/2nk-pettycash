@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1204f';
-import { match, level } from './match.js?v=1204f';
-import { isClosed, beforeImport } from './slip.js?v=1204f';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1204f';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1204f';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1204g';
+import { match, level } from './match.js?v=1204g';
+import { isClosed, beforeImport } from './slip.js?v=1204g';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1204g';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1204g';
 
 const now = today();
 export const S = {
@@ -33,7 +33,7 @@ const initRange = () => { if (!S.from) { S.from = S.year + '-' + String(S.month 
 const periodPred = () => S.period === 'range' ? (initRange(), inRange) : S.period === 'year' ? inYear : inMonth;
 const periodBar = () => {
   const rg = S.period === 'range', yr = S.period === 'year'; if (rg) initRange();
-  return `<div class="row"><div class="pills"><button data-act="period" data-v="month" aria-pressed="${!yr && !rg}">รายเดือน</button><button data-act="period" data-v="year" aria-pressed="${yr}">รายปี</button><button data-act="period" data-v="range" aria-pressed="${rg}">กำหนดเอง</button></div>
+  return `<div class="row pbar"><div class="pills"><button data-act="period" data-v="month" aria-pressed="${!yr && !rg}">รายเดือน</button><button data-act="period" data-v="year" aria-pressed="${yr}">รายปี</button><button data-act="period" data-v="range" aria-pressed="${rg}">กำหนดเอง</button></div>
     ${rg ? `<div class="row range" style="gap:6px;flex-wrap:nowrap"><input class="field auto" type="date" id="r-from" value="${S.from}" aria-label="ตั้งแต่วันที่"><span class="sub">ถึง</span><input class="field auto" type="date" id="r-to" value="${S.to}" min="${S.from}" aria-label="ถึงวันที่"></div>` : stepper()}</div>`;
 };
 const stepper = () => `<div class="stepper"><button data-act="prev" aria-label="ก่อนหน้า">${ic('l')}</button><b>${label()}</b><button data-act="next" aria-label="ถัดไป">${ic('r')}</button></div>`;
@@ -308,6 +308,6 @@ export function renderApp() {
     <div class="syncbox" data-tip="${esc(sync.msg || st)}"><i class="syncdot ${sync.state}"></i><span id="sync-txt">${sync.state === 'saving' && sync.msg ? esc(sync.msg) : st}</span></div>
     <div class="who"><div class="ava">${esc((sess.name || '?').slice(0, 1))}</div><div><b>${esc(sess.name || '')}</b><br><small>${{ admin: 'ผู้ดูแล', editor: 'บันทึกได้', viewer: 'ดูอย่างเดียว' }[sess.role] || ''}</small></div><button data-act="logout" aria-label="ออกจากระบบ" data-tip="ออกจากระบบ">${ic('out')}</button></div></aside>
    <div class="mhead"><div class="logo" style="width:30px;height:30px;font-size:11px">${esc((DB.settings.company || '2NK').slice(0, 3))}</div><b>${PAGES.find(p => p[0] === S.page)[1]}</b><i class="syncdot ${sync.state}"></i><button data-go="set" aria-label="ตั้งค่า">${ic('gear')}</button><button data-act="logout" aria-label="ออกจากระบบ">${ic('out')}</button></div>
-   <main class="main" id="main"><div class="page">${VIEWS[S.page]()}</div></main>
+   <main class="main" id="main"><div class="page" data-page="${S.page}">${VIEWS[S.page]()}</div></main>
    <nav class="tabs">${tabs.map(p => `<a data-go="${p[0]}" class="${p[0] === 'slip' ? 'fab' : ''}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${p[0] === 'slip' ? '<span>' + ic(p[2]) + '</span>' : ic(p[2])}${p[1]}</a>`).join('')}</nav></div>`;
 }

@@ -111,6 +111,21 @@ function glide(root) {
     } else set(to);
     glidePos[key] = to;
   }
+  // pill switches (month / year / range, filters, tabs): same slide inside each group
+  const page = root.querySelector('.page')?.dataset.page || '';
+  root.querySelectorAll('.pills').forEach((box, i) => {
+    const btns = [...box.querySelectorAll(':scope > button')], on = btns.find(b => b.getAttribute('aria-pressed') === 'true');
+    const key = 'p:' + page + ':' + i + ':' + btns.length;
+    const pill = document.createElement('span'); pill.className = 'navpill'; pill.setAttribute('aria-hidden', 'true');
+    box.prepend(pill); box.classList.add('glide');
+    if (!on || !shown(on)) { pill.style.opacity = '0'; glidePos[key] = null; return; }
+    const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight, id: btns.indexOf(on) };
+    const set = r => { pill.style.width = r.w + 'px'; pill.style.height = r.h + 'px'; pill.style.transform = `translate3d(${r.x}px,${r.y}px,0)`; };
+    const from = glidePos[key];
+    if (from && from.id !== to.id && !motionOff()) { set(from); void pill.offsetWidth; pill.classList.add('go'); requestAnimationFrame(() => set(to)); }
+    else set(to);
+    glidePos[key] = to;
+  });
 }
 if (typeof window !== 'undefined') window.addEventListener('resize', () => {
   for (const [key, sel] of [['nav', '.nav'], ['tabs', '.tabs']]) {
