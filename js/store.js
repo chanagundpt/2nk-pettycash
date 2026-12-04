@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1204d';
-import { GH, Conflict, RateLimit } from './github.js?v=1204d';
-import { round2, uid, nz, debounce, today } from './util.js?v=1204d';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1204e';
+import { GH, Conflict, RateLimit } from './github.js?v=1204e';
+import { round2, uid, nz, debounce, today } from './util.js?v=1204e';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',

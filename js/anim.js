@@ -16,7 +16,7 @@ export const animEndsIn = () => Math.max(0, until - Date.now());
 
 // Call after every redraw. `loading` = the view is still a placeholder; the request is kept (up to 15 s) for the real one.
 export function afterRender(root, loading) {
-  bumpBadge(root);
+  bumpBadge(root); glide(root);
   if (motionOff()) { want = 0; return; }
   if (!want || loading) return;
   if (Date.now() - want > HOLD) { want = 0; return; }
@@ -90,3 +90,34 @@ export function easeTheme() {
   h.classList.add('mo-theming'); clearTimeout(themeT); themeT = setTimeout(() => h.classList.remove('mo-theming'), 480);
 }
 if (typeof matchMedia === 'function') { try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', easeTheme); } catch { } }
+
+// ---------- menu highlight that slides to the chosen page (side menu on PC, bottom bar on phones) ----------
+// The whole screen is redrawn on every change, so the pill is re-created each time: it starts where the
+// last one was and slides to the new item. It only moves when the chosen page changed.
+const glidePos = {};
+function glide(root) {
+  for (const [key, sel] of [['nav', '.nav'], ['tabs', '.tabs']]) {
+    const box = root.querySelector(sel); if (!box) continue;
+    const on = box.querySelector('a[aria-current="page"]');
+    const pill = document.createElement('span'); pill.className = 'navpill'; pill.setAttribute('aria-hidden', 'true');
+    box.prepend(pill); box.classList.add('glide');
+    if (!on || on.classList.contains('fab') || !shown(on)) { pill.style.opacity = '0'; glidePos[key] = null; continue; }
+    const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight, id: on.dataset.go };
+    const set = r => { pill.style.width = r.w + 'px'; pill.style.height = r.h + 'px'; pill.style.transform = `translate3d(${r.x}px,${r.y}px,0)`; };
+    const from = glidePos[key];
+    if (from && from.id !== to.id && !motionOff()) {
+      set(from); void pill.offsetWidth;                          // start at the old item…
+      pill.classList.add('go'); requestAnimationFrame(() => set(to)); // …and slide to the new one
+    } else set(to);
+    glidePos[key] = to;
+  }
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', () => {
+  for (const [key, sel] of [['nav', '.nav'], ['tabs', '.tabs']]) {
+    const box = document.querySelector(sel), pill = box?.querySelector('.navpill'), on = box?.querySelector('a[aria-current="page"]');
+    if (!pill || !on || on.classList.contains('fab')) continue;
+    pill.classList.remove('go'); pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px';
+    pill.style.transform = `translate3d(${on.offsetLeft}px,${on.offsetTop}px,0)`;
+    glidePos[key] = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight, id: on.dataset.go };
+  }
+});

@@ -293,6 +293,13 @@ h1{letter-spacing:-.01em}
 .stepper{background:var(--glass-btn);border-color:var(--glass-btn-line)}
 @media (min-width:861px){.card{-webkit-backdrop-filter:blur(14px) saturate(1.25);backdrop-filter:blur(14px) saturate(1.25)}}
 
+/* sliding menu highlight (drawn by anim.js; the menu item itself goes see-through so the pill shows) */
+.nav,.tabs{position:relative}
+.navpill{position:absolute;left:0;top:0;z-index:0;border-radius:var(--rp);background:var(--nav-act-bg);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.25);pointer-events:none}
+.nav.glide a,.tabs.glide a{position:relative;z-index:1}
+.nav.glide a[aria-current="page"]{background:none}
+.tabs .navpill{background:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);border-radius:16px}
+
 @media (max-width:860px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
   .nav{display:none}
