@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1204c';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1204c';
-import { GH } from './github.js?v=1204c';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1204c';
-import { match } from './match.js?v=1204c';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1204c';
-import { parseWorkbook, applyImport } from './importer.js?v=1204c';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1204c';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1204c';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1204d';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1204d';
+import { GH } from './github.js?v=1204d';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1204d';
+import { match } from './match.js?v=1204d';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1204d';
+import { parseWorkbook, applyImport } from './importer.js?v=1204d';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1204d';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1204d';
 
-import * as storeMod from './store.js?v=1204c';
-import * as viewsMod from './views.js?v=1204c';
-import * as slipMod from './slip.js?v=1204c';
+import * as storeMod from './store.js?v=1204d';
+import * as viewsMod from './views.js?v=1204d';
+import * as slipMod from './slip.js?v=1204d';
 
-import { idbGet, idbSet } from './idb.js?v=1204c';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1204c';
-import * as animMod from './anim.js?v=1204c';
+import { idbGet, idbSet } from './idb.js?v=1204d';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme } from './anim.js?v=1204d';
+import * as animMod from './anim.js?v=1204d';
 const root = $('#root'), layer = $('#layer');
 
 // ---------- small UI helpers ----------
@@ -695,6 +695,17 @@ document.addEventListener('input', e => {
   if (t.id === 'memo' || t.id === 'amt') { S[t.id] = t.value; $('#tryres').innerHTML = tryRes(); }
   else if (t.id === 'q') { S.f.q = t.value; render(); }
 });
+const okDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && v >= '2000';
+// Take both range boxes as they stand now; a box left empty falls back to the other end.
+function applyRange() {
+  const a = document.getElementById('r-from'), b = document.getElementById('r-to'); if (!a || !b) return;
+  let f = okDay(a.value) ? a.value : S.from, t = okDay(b.value) ? b.value : f;
+  if (t < f) t = f;
+  if (f === S.from && t === S.to) return;
+  S.from = f; S.to = t; requestAnim(); render();
+}
+// closing the "to" calendar without choosing keeps the old end day but still applies the new start
+root.addEventListener('focusout', e => { if (e.target.id === 'r-to') setTimeout(() => { if (document.activeElement?.id !== 'r-from') applyRange(); }, 0); });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'pick-slips') return handleSlipFiles(t.files);
@@ -704,7 +715,13 @@ document.addEventListener('change', e => {
   if (M && layer.contains(t)) return M.onChange?.(t);
   if (t.id === 'fcat') { S.f.cat = t.value; requestAnim(); render(); }
   else if (t.id === 'fsrc') { S.f.src = t.value; S.txShow = 300; requestAnim(); render(); }
-  else if (t.id === 'r-from' || t.id === 'r-to') { const v = t.value; if (v) { if (t.id === 'r-from') { S.from = v; if (S.to < v) S.to = v; } else { S.to = v; if (S.from > v) S.from = v; } requestAnim(); render(); } }
+  else if (t.id === 'r-from') {
+    // pick the start day, then the "to" calendar opens by itself; the page reloads once both ends are set
+    const v = t.value, to = document.getElementById('r-to'); if (!okDay(v) || !to) return;
+    to.min = v; if (to.value && to.value < v) to.value = '';
+    to.focus(); try { to.showPicker(); } catch (e) { }
+  }
+  else if (t.id === 'r-to') { if (okDay(t.value)) applyRange(); }
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
     const s = S.slips.find(x => x.id === t.closest('[data-slip]').dataset.slip); if (!s) return; const f = t.dataset.sf;

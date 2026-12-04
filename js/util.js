@@ -1,6 +1,6 @@
 // Small shared helpers: formatting, dates (always 'YYYY-MM-DD' strings), ids, crypto, script loading.
-export const BUILD = '1204c'; // set by tools/stamp.py
-export const BUILD_AT = '2026-12-04T11:52:23Z'; // when this build was made (UTC), set by tools/stamp.py
+export const BUILD = '1204d'; // set by tools/stamp.py
+export const BUILD_AT = '2026-12-04T12:05:56Z'; // when this build was made (UTC), set by tools/stamp.py
 // "3 ธ.ค. 2569 13:45 น." in Thai time, whatever the device's own time zone is
 export const buildWhen = () => { const d = new Date(BUILD_AT); if (!BUILD_AT || isNaN(d)) return ''; const t = new Date(d.getTime() + 7 * 36e5), p = n => String(n).padStart(2, '0'); return t.getUTCDate() + ' ' + MS[t.getUTCMonth()] + ' ' + (t.getUTCFullYear() + 543) + ' ' + p(t.getUTCHours()) + ':' + p(t.getUTCMinutes()) + ' น.'; };
 export const $ = (s, r = document) => r.querySelector(s);

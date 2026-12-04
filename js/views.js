@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1204c';
-import { match, level } from './match.js?v=1204c';
-import { isClosed, beforeImport } from './slip.js?v=1204c';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1204c';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1204c';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1204d';
+import { match, level } from './match.js?v=1204d';
+import { isClosed, beforeImport } from './slip.js?v=1204d';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1204d';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1204d';
 
 const now = today();
 export const S = {
@@ -34,7 +34,7 @@ const periodPred = () => S.period === 'range' ? (initRange(), inRange) : S.perio
 const periodBar = () => {
   const rg = S.period === 'range', yr = S.period === 'year'; if (rg) initRange();
   return `<div class="row"><div class="pills"><button data-act="period" data-v="month" aria-pressed="${!yr && !rg}">รายเดือน</button><button data-act="period" data-v="year" aria-pressed="${yr}">รายปี</button><button data-act="period" data-v="range" aria-pressed="${rg}">กำหนดเอง</button></div>
-    ${rg ? `<div class="row range" style="gap:6px;flex-wrap:nowrap"><input class="field auto" type="date" id="r-from" value="${S.from}" max="${S.to}" aria-label="ตั้งแต่วันที่"><span class="sub">ถึง</span><input class="field auto" type="date" id="r-to" value="${S.to}" min="${S.from}" aria-label="ถึงวันที่"></div>` : stepper()}</div>`;
+    ${rg ? `<div class="row range" style="gap:6px;flex-wrap:nowrap"><input class="field auto" type="date" id="r-from" value="${S.from}" aria-label="ตั้งแต่วันที่"><span class="sub">ถึง</span><input class="field auto" type="date" id="r-to" value="${S.to}" min="${S.from}" aria-label="ถึงวันที่"></div>` : stepper()}</div>`;
 };
 const stepper = () => `<div class="stepper"><button data-act="prev" aria-label="ก่อนหน้า">${ic('l')}</button><b>${label()}</b><button data-act="next" aria-label="ถัดไป">${ic('r')}</button></div>`;
 export const catOptions = (sel, type) => view().cats.filter(c => !type || (type === 'o' ? c.type === 'out' : c.type !== 'out')).map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
