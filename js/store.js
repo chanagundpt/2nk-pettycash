@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1206b';
-import { GH, Conflict, RateLimit } from './github.js?v=1206b';
-import { round2, uid, nz, debounce, today } from './util.js?v=1206b';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1206c';
+import { GH, Conflict, RateLimit } from './github.js?v=1206c';
+import { round2, uid, nz, debounce, today } from './util.js?v=1206c';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -43,6 +43,8 @@ let localDirty = false;
 function bump(save = true) { rev++; cache = null; if (save) saveCache(); emit(); }
 export const isEmpty = () => !DB.tx.length && !DB.cats.length;
 export const isRemote = () => !!gh;
+// Size of the data repo in bytes (GitHub updates this figure every so often, close enough for a warning).
+export async function repoBytes() { if (!gh) return null; const r = await gh.repo(conn.owner, conn.repo); return (r.size || 0) * 1024; }
 
 // ---------- merge / serialize ----------
 function mergeRecs(local, remote) {

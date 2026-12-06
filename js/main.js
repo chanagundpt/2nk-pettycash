@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206b';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206b';
-import { GH } from './github.js?v=1206b';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206b';
-import { match } from './match.js?v=1206b';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206b';
-import { parseWorkbook, applyImport } from './importer.js?v=1206b';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206b';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1206b';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206c';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206c';
+import { GH } from './github.js?v=1206c';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206c';
+import { match } from './match.js?v=1206c';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206c';
+import { parseWorkbook, applyImport } from './importer.js?v=1206c';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206c';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206c';
 
-import * as storeMod from './store.js?v=1206b';
-import * as viewsMod from './views.js?v=1206b';
-import * as slipMod from './slip.js?v=1206b';
+import * as storeMod from './store.js?v=1206c';
+import * as viewsMod from './views.js?v=1206c';
+import * as slipMod from './slip.js?v=1206c';
 
-import { idbGet, idbSet } from './idb.js?v=1206b';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206b';
-import * as animMod from './anim.js?v=1206b';
+import { idbGet, idbSet } from './idb.js?v=1206c';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206c';
+import * as animMod from './anim.js?v=1206c';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -181,7 +181,7 @@ async function start(sess) {
   requestAnim(); // first view after the data arrived
   onChange(storeChanged); storeMod.onRemoteChange(() => toast('อัปเดตข้อมูลล่าสุดจากหน้าจออื่นแล้ว', 2500)); render();
   autoCommit(); // rows left waiting on this device by an older version
-  driveSync();
+  driveSync(); setTimeout(() => checkUsage(), 8000);
 }
 async function boot() {
   applyMode();
@@ -401,6 +401,36 @@ function driveSync(manual = false) {
 }
 setInterval(() => driveSync(), 5 * 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (S.driveAt || 0) > 60_000) driveSync(); });
+
+// ---------- storage ----------
+// Twice a day each device asks how full the data repo (GitHub) and the slip folder's Google account are.
+// GitHub: keep the repo under 1 GB (its advice), never over 5 GB. Google Drive: the account's quota (Gmail shares it).
+const USAGE_KEY = 'pc2nk:usage';
+S.usage = (() => { try { return JSON.parse(localStorage.getItem(USAGE_KEY)) || {}; } catch { return {}; } })();
+async function checkUsage(force = false) {
+  if (!S.session) return;
+  if (!force && Date.now() - (S.usage.at || 0) < 12 * 3600_000) return usagePop();
+  const u = { at: Date.now(), gh: S.usage.gh ?? null, drive: S.usage.drive ?? null };
+  try { const b = await storeMod.repoBytes(); if (b != null) u.gh = b; } catch { }
+  try { if (driveCfg()) { const r = await driveCall({ action: 'count' }); if (r.used != null) u.drive = { used: r.used, limit: r.limit || 0 }; } } catch { }
+  S.usage = u; try { localStorage.setItem(USAGE_KEY, JSON.stringify(u)); } catch { }
+  render(); usagePop();
+}
+// A pop-up so nobody misses it: "getting full" once every 3 days, "full" once a day, per device.
+// Waits (retries in a minute) while another pop-up or slip reading is on screen.
+const POP_KEY = 'pc2nk:usagePop';
+function usagePop() {
+  if (S.session?.role === 'viewer') return;
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem(POP_KEY)) || {}; } catch { }
+  const due = usage().filter(x => x.lv && Date.now() - (seen[x.k + x.lv] || 0) > (x.lv === 2 ? 1 : 3) * 86400_000);
+  if (!due.length) return;
+  if (M || layer.innerHTML || S.busy) { setTimeout(usagePop, 60_000); return; }
+  const bad = due.some(x => x.lv === 2);
+  openModal(`<h2>${ic('warn')} พื้นที่เก็บข้อมูล${bad ? 'เต็มแล้ว' : 'ใกล้เต็ม'}</h2>${due.map(x => `<div class="alert${x.lv === 1 ? ' warn' : ''}" style="margin-top:10px">${ic('warn')}<div><b>${x.name}</b><div class="sub num">${x.line}</div><div class="sub" style="margin-top:4px">${x.fix}</div></div></div>`).join('')}
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-m="close">รับทราบ</button><button class="btn pri" data-m="set">ดูพื้นที่</button></div>`,
+    { noFocus: true, acts: { set() { closeModal(); S.page = 'set'; requestAnim(); render(); $('#main').scrollTop = 0; } } });
+  due.forEach(x => seen[x.k + x.lv] = Date.now()); try { localStorage.setItem(POP_KEY, JSON.stringify(seen)); } catch { }
+}
 
 // ---------- hands-off saving ----------
 // Once the company account is known, nothing waits for a "save" press: what the system is sure of is saved straight away.
@@ -739,7 +769,7 @@ const ACT = {
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
   'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); persistQueue(); }, 'slip-review'() { reviewNext(); return false; },
-  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; }, 'auto-ok'() { S.auto = null; }, 'drive-now'() { driveSync(true); return false; },
+  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; }, 'auto-ok'() { S.auto = null; }, 'usage-now'() { toast('กำลังเช็กพื้นที่…', 2500); checkUsage(true); return false; }, 'drive-now'() { driveSync(true); return false; },
   'drive-save'() { driveSave(); return false; }, // the screen is redrawn only once it worked, so a failed try keeps what was typed
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },

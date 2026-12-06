@@ -64,7 +64,8 @@ function handle(q) {
     const waiting = [];
     eachFile(root, f => { if (/^image\//.test(f.getMimeType())) waiting.push(f); });
     waiting.sort((a, b) => a.getDateCreated() - b.getDateCreated());
-    if (q.action === 'count') return { ok: true, waiting: waiting.length };
+    // used/limit: พื้นที่ Google Drive ทั้งบัญชี (แอปเตือนเมื่อใกล้เต็ม) · limit 0 = ไม่จำกัด
+    if (q.action === 'count') return { ok: true, waiting: waiting.length, used: DriveApp.getStorageUsed(), limit: DriveApp.getStorageLimit() };
     const take = waiting.slice(0, BATCH), files = take.map(f => {
       const blob = f.getBlob();
       f.setDescription('claim:' + now); f.moveTo(busy);

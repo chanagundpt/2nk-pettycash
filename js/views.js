@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1206b';
-import { match, level } from './match.js?v=1206b';
-import { isClosed, beforeImport } from './slip.js?v=1206b';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1206b';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1206b';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1206c';
+import { match, level } from './match.js?v=1206c';
+import { isClosed, beforeImport } from './slip.js?v=1206c';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1206c';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1206c';
 
 const now = today();
 export const S = {
@@ -67,7 +67,8 @@ function vHome() {
   const dupes = v.list.filter(t => t.src !== 'excel' && t.t === 'o' && beforeImport(t.d)), dupSum = dupes.reduce((s, t) => s + t.a, 0);
   const dupAlert = dupes.length || v.balance < -0.005 ? `<div class="alert">${ic('warn')}<div><b>${dupes.length ? `มี ${dupes.length} รายการที่ถูกเพิ่มในช่วงที่นำเข้าจาก Excel แล้ว รวม ${fmt(dupSum, 2)}` : 'ยอดคงเหลือติดลบ'}</b><span class="sub">${dupes.length ? 'รายจ่ายช่วงนั้นอยู่ใน Excel ครบแล้ว รายการเหล่านี้จึงน่าจะซ้ำและทำให้ยอดคงเหลือต่ำกว่าจริง' : 'น่าจะมีรายการซ้ำหรือยอดเบิกที่ยังไม่ได้ลง'} เปิดดูแล้วลบรายการที่ซ้ำ</span></div><button class="btn bad sm" data-act="frecent-go">ดูรายการ</button></div>` : '';
   const nPool = pool().length;
-  const alert = (S.driveNote ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b><span class="sub">อ่านเสร็จแล้วบันทึกให้เอง ไม่ต้องรอที่หน้านี้</span></div><button class="btn sm" data-go="slip">ดูความคืบหน้า</button></div>` : '') + (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอตรวจสอบ</b><span class="sub">ระบบไม่แน่ใจยอด วันที่ บัญชี หรือรายการที่ต้องแนบ จึงยังไม่ลงให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ตรวจสอบ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
+  const full = S.session?.role === 'viewer' ? [] : usage().filter(x => x.lv);
+  const alert = full.map(x => `<div class="alert${x.lv === 1 ? ' warn' : ''}">${ic('warn')}<div><b>พื้นที่${x.k === 'gh' ? ' GitHub' : ' Google Drive'} ${x.lv === 2 ? 'เต็มแล้ว' : 'ใกล้เต็ม'} · ${x.line}</b><span class="sub">${x.fix}</span></div><button class="btn sm" data-go="set">ดูพื้นที่</button></div>`).join('') + (S.driveNote ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b><span class="sub">อ่านเสร็จแล้วบันทึกให้เอง ไม่ต้องรอที่หน้านี้</span></div><button class="btn sm" data-go="slip">ดูความคืบหน้า</button></div>` : '') + (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอตรวจสอบ</b><span class="sub">ระบบไม่แน่ใจยอด วันที่ บัญชี หรือรายการที่ต้องแนบ จึงยังไม่ลงให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ตรวจสอบ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
   let hero = '';
   if (cur) {
     const avail = cur.open + cur.wd + cur.inc, pct = avail > 0 ? Math.min(100, cur.out / avail * 100) : 0;
@@ -190,6 +191,20 @@ function autoCard() {
   return `<div class="card"><div class="head"><div><h2>${ic('check')} บันทึกให้อัตโนมัติแล้ว</h2><div class="sub">รายการใหม่ ${a.saved.length} · แนบกับรายการเดิม ${a.att}${a.flag.length ? ' · บันทึกแต่ไม่แน่ใจหมวด ' + a.flag.length : ''}${a.pool ? ' · รอตรวจสอบ ' + a.pool + ' ใบ' : ''}${a.skip ? ' · ข้ามสลิปที่เคยบันทึก ' + a.skip : ''} · แตะรายการเพื่อแก้ไข</div></div><button class="btn sm" data-act="auto-ok">รับทราบ</button></div>
    ${rows.slice(0, 40).map(([t, f]) => `<div class="row" data-act="edit" data-v="${t.id}" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line);cursor:pointer"><div style="min-width:0"><b>${txLine(t)}</b>${f ? `<div class="note" style="color:var(--bad)">${esc(t.r || 'ต้องตรวจสอบ')}</div>` : ''}</div>${f ? '<span class="chip bad" style="flex:none">ต้องตรวจสอบ</span>' : '<span class="chip ok" style="flex:none">บันทึกแล้ว</span>'}</div>`).join('')}</div>`;
 }
+// ---------- storage ----------
+// level: 0 fine · 1 getting full (warn) · 2 full (act now)
+const MB = 1e6, GB = 1e9, sz = b => b >= GB ? (b / GB).toFixed(2) + ' GB' : Math.round(b / MB) + ' MB';
+export function usage() {
+  const u = S.usage || {}, out = [];
+  if (u.gh != null) { const lv = u.gh >= GB ? 2 : u.gh >= 0.8 * GB ? 1 : 0;
+    out.push({ k: 'gh', lv, pct: Math.min(100, u.gh / GB * 100), name: 'GitHub (ข้อมูลและรูปสลิป)', line: `${sz(u.gh)} จากที่แนะนำ 1 GB`,
+      fix: lv === 2 ? 'เกินขนาดที่ GitHub แนะนำแล้ว ระบบยังใช้ได้ (ไม่ควรเกิน 5 GB) ควรย้ายสลิปปีเก่าไปเก็บที่อื่น แจ้งผู้ดูแลระบบ' : 'ใกล้ 1 GB ที่ GitHub แนะนำ เริ่มวางแผนย้ายสลิปปีเก่าไปเก็บที่อื่น' }); }
+  if (u.drive && u.drive.limit > 0) { const r = u.drive.used / u.drive.limit, lv = r >= 0.95 ? 2 : r >= 0.85 ? 1 : 0;
+    out.push({ k: 'drive', lv, pct: Math.min(100, r * 100), name: 'Google Drive (บัญชีที่รับสลิป)', line: `${sz(u.drive.used)} จาก ${sz(u.drive.limit)} (${Math.round(r * 100)}%)`,
+      fix: lv === 2 ? 'เกือบเต็มแล้ว มือถือจะส่งสลิปขึ้นไม่ได้ ลบโฟลเดอร์ “สลิป 2NK/อ่านแล้ว” หรือไฟล์อื่นใน Drive/Gmail' : 'ใกล้เต็ม ลบรูปในโฟลเดอร์ “สลิป 2NK/อ่านแล้ว” ได้เลย (เป็นสำเนา สลิปตัวจริงเก็บใน GitHub แล้ว)' }); }
+  return out;
+}
+const usageRows = () => usage().map(x => `<div style="margin-top:8px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${x.name}</span><b class="num" style="${x.lv ? 'color:var(--' + (x.lv === 2 ? 'bad' : 'warn') + ')' : ''}">${x.line}</b></div><div class="prog" style="margin-top:6px"><i style="width:${x.pct.toFixed(1)}%;${x.lv ? 'background:var(--' + (x.lv === 2 ? 'bad' : 'warn') + ')' : ''}"></i></div>${x.lv ? `<div class="note" style="margin-top:4px">${x.fix}</div>` : ''}</div>`).join('');
 function vSlip() {
   const n = S.slips.length, acc = DB.settings.accounts[0];
   const ready = S.slips.filter(s => slipState(s) === 'ready'), hold = S.slips.filter(s => slipState(s) === 'hold'), off = S.slips.filter(s => slipState(s) === 'off');
@@ -298,7 +313,7 @@ function vSet() {
      <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
     <div class="card form"><h2>ที่เก็บข้อมูล</h2>
      <div class="kv"><span>แหล่งข้อมูล</span><b>${isRemote() ? 'GitHub · ' + esc(sess.owner + '/' + sess.repo) : 'เครื่องนี้เท่านั้น'}</b><span>สถานะ</span><b>${esc(syncTxt)}</b></div>
-     ${isRemote() ? `<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
+     ${isRemote() ? `${usageRows() || '<div class="sub">ยังไม่ได้เช็กพื้นที่</div>'}${S.usage?.at ? `<div class="note">เช็กล่าสุด ${new Date(S.usage.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} น.${DB.settings.drive && !S.usage.drive ? ' · Google Drive: อัปเดตสคริปต์เป็นเวอร์ชันล่าสุดเพื่อดูพื้นที่' : ''}</div>` : ''}<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button><button class="btn sm" data-act="usage-now">เช็กพื้นที่</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
     <div class="card form"><h2>การแสดงผล</h2><div class="pills" style="align-self:flex-start">${[['auto', 'มืด'], ['light', 'สว่าง']].map(o => `<button data-act="mode" data-v="${o[0]}" aria-pressed="${(mode === 'dark' ? 'auto' : mode) === o[0]}">${o[1]}</button>`).join('')}</div></div>
    </div></div>
   <div class="sub">เวอร์ชันโปรแกรม ${esc(BUILD)}${buildWhen() ? ' · อัปเดตล่าสุด ' + buildWhen() : ''}</div>
