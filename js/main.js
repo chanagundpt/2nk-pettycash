@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206a';
-import { GH } from './github.js?v=1206a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206a';
-import { match } from './match.js?v=1206a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206a';
-import { parseWorkbook, applyImport } from './importer.js?v=1206a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1206a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206b';
+import { GH } from './github.js?v=1206b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206b';
+import { match } from './match.js?v=1206b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206b';
+import { parseWorkbook, applyImport } from './importer.js?v=1206b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1206b';
 
-import * as storeMod from './store.js?v=1206a';
-import * as viewsMod from './views.js?v=1206a';
-import * as slipMod from './slip.js?v=1206a';
+import * as storeMod from './store.js?v=1206b';
+import * as viewsMod from './views.js?v=1206b';
+import * as slipMod from './slip.js?v=1206b';
 
-import { idbGet, idbSet } from './idb.js?v=1206a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206a';
-import * as animMod from './anim.js?v=1206a';
+import { idbGet, idbSet } from './idb.js?v=1206b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206b';
+import * as animMod from './anim.js?v=1206b';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -374,8 +374,11 @@ async function driveCall(params, cfg = driveCfg()) {
   if (j.error) throw new Error(j.error); return j;
 }
 function driveSync(manual = false) {
-  if (driveRun) return driveRun;
-  const cfg = driveCfg(); if (!cfg || !autoOn() || S.busy || (!manual && document.hidden)) return Promise.resolve();
+  if (driveRun) { if (manual) toast(S.driveNote ? S.driveNote + ' · ดูความคืบหน้าที่หน้าอัปโหลดสลิป' : 'กำลังดึงสลิปจาก Google Drive อยู่', 4500); return driveRun; }
+  const cfg = driveCfg(), why = !cfg ? 'ยังไม่ได้ตั้งลิงก์และรหัสลับ' : perm.readOnly ? 'บัญชีนี้ดูได้อย่างเดียว' : !DB.settings.accounts.length ? 'ยังไม่ได้ตั้งบัญชี 2NK (อัปโหลดสลิปเองสักครั้ง ระบบจะให้เลือก)' : S.busy ? 'กำลังอ่านสลิปชุดอื่นอยู่ รอให้เสร็จก่อน' : '';
+  if (why) { if (manual) toast('ยังดึงสลิปจาก Google Drive ไม่ได้: ' + why, 6000); return Promise.resolve(); }
+  if (!manual && document.hidden) return Promise.resolve();
+  if (manual) toast('กำลังดูสลิปใหม่ใน Google Drive…', 3000);
   return (driveRun = (async () => {
     let total = 0;
     try {
@@ -383,6 +386,7 @@ function driveSync(manual = false) {
         const r = await driveCall({ action: 'list' }); if (!r.files?.length) break;
         const files = r.files.map(x => { const b = Uint8Array.from(atob(x.data), c => c.charCodeAt(0)); const f = new File([b], x.name, { type: x.type || 'image/jpeg' }); f.driveId = x.id; return f; });
         S.driveNote = `กำลังอ่านสลิปจาก Google Drive ${files.length + (r.more || 0)} ใบ`; total += files.length;
+        if (manual && round === 0) toast(S.driveNote + ' · ดูความคืบหน้าที่หน้าอัปโหลดสลิป', 5000);
         await handleSlipFiles(files, true);
         const bad = files.filter(f => f.bad).map(f => f.driveId), ok = files.filter(f => !f.bad).map(f => f.driveId);
         if (ok.length) await driveCall({ action: 'done', ids: ok.join(',') });
