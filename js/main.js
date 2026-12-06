@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206c';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206c';
-import { GH } from './github.js?v=1206c';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206c';
-import { match } from './match.js?v=1206c';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206c';
-import { parseWorkbook, applyImport } from './importer.js?v=1206c';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206c';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206c';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206d';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206d';
+import { GH } from './github.js?v=1206d';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206d';
+import { match } from './match.js?v=1206d';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206d';
+import { parseWorkbook, applyImport } from './importer.js?v=1206d';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206d';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206d';
 
-import * as storeMod from './store.js?v=1206c';
-import * as viewsMod from './views.js?v=1206c';
-import * as slipMod from './slip.js?v=1206c';
+import * as storeMod from './store.js?v=1206d';
+import * as viewsMod from './views.js?v=1206d';
+import * as slipMod from './slip.js?v=1206d';
 
-import { idbGet, idbSet } from './idb.js?v=1206c';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206c';
-import * as animMod from './anim.js?v=1206c';
+import { idbGet, idbSet } from './idb.js?v=1206d';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206d';
+import * as animMod from './anim.js?v=1206d';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -306,7 +306,7 @@ function unpool(hash, ref) { for (const p of pool()) { const r = p.s[0]; if ((ha
 // Choose the entry (or entries) for a waiting slip.
 async function poolModal(pid) {
   const p = pool().find(x => x.id === pid); if (!p) return; const rec = p.s[0], url = await slipUrl(rec).catch(() => '');
-  const pseudo = { amount: p.a, date: p.d, memo: p.n, type: 'o', hash: rec.h, ref: rec.ref }; categorize(pseudo);
+  const pseudo = { amount: p.a, date: p.d, memo: p.n, type: p.t || 'o', hash: rec.h, ref: rec.ref }; categorize(pseudo);
   const { list, catById } = view(), rank = { agree: 0, unknown: 1, conflict: 2 };
   const amts = [p.a, ...[...String(p.n || '').matchAll(/\d[\d,]*(?:\.\d{1,2})?/g)].map(m => parseAmount(m[0]))].filter(a => a > 0 && a <= p.a + 0.005); // what the slip could count for
   const cands = list.filter(t => t.t === 'o' && catById.get(t.c)?.type !== 'wd' && Math.abs(dayDiff(t.d, p.d)) <= 1).map(t => ({ t, dd: Math.abs(dayDiff(t.d, p.d)), rel: relOf(pseudo, t), room: round2(t.a - (t.s || []).reduce((x, y) => x + (y.amt || 0), 0)) }))
@@ -450,22 +450,29 @@ function holdWhy(s) {
 }
 const onlyCatDoubt = s => (s.choice?.kind || s.dec?.kind) === 'new' && !s.acctAsk && !s.dateGuess && s.amount > 0 && !!s.cat && !!s.date && !(s.type === 'o' && isClosed(s.date));
 const autoOn = () => !perm.readOnly && DB.settings.accounts.length > 0;
+let committing = false;
 async function autoCommit() {
-  if (!autoOn() || S.busy || !S.slips.length) return;
+  if (!autoOn() || S.busy || committing || !S.slips.length) return;
+  committing = true; try { await commitNow(); } finally { committing = false; }
+}
+async function commitNow() {
   redecide();
+  const mine = new Set(S.slips), done = new Set(); // only these rows are cleared afterwards: rows read meanwhile stay
   const hold = S.slips.filter(s => slipState(s) === 'hold'), before = pool();
   const waiting = s => before.some(p => (s.hash && p.s[0].h === s.hash) || (s.ref && p.s[0].ref === s.ref));
   const r = await saveSlips(true); if (!r) return;
   try {
     const paths = new Map(), img = async s => { if (!paths.has(s.imgId)) paths.set(s.imgId, await addSlipBlob(s.imgId, s.blob, ym(s.date))); return paths.get(s.imgId); };
     for (const s of hold) {
-      if (waiting(s)) { r.skip++; continue; } // this slip already waits for review
+      if (waiting(s)) { r.skip++; done.add(s); continue; } // this slip already waits for review
       const why = holdWhy(s), rec = recOf(s, await img(s));
       if (onlyCatDoubt(s)) r.flag.push(putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: why }).id);
       else { addPool(rec, { d: s.date, a: s.amount > 0 ? s.amount : 0, n: s.memo, why, c: s.cat || '', t: s.type }); r.pool++; }
+      done.add(s);
     }
-  } catch (e) { fail(e); }
-  S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; S.slipShow = 30; S.slipTab = null;
+  } catch (e) { fail(e); for (const s of hold) if (!done.has(s)) mine.delete(s); } // a row that failed stays on this device and is tried again
+  const keep = S.slips.filter(s => !mine.has(s)), urls = new Set(keep.map(s => s.url));
+  S.slips.forEach(s => { if (mine.has(s) && !urls.has(s.url)) URL.revokeObjectURL(s.url); }); S.slips = keep; S.slipShow = 30; S.slipTab = null;
   S.auto = { at: Date.now(), ...r }; persistQueue(); render(); flush();
   const doubt = r.flag.length + r.pool;
   toast(`บันทึกให้แล้ว ${r.saved.length + r.att} รายการ${doubt ? ` · ไม่แน่ใจ ${doubt} รายการ รอตรวจสอบ` : ''}${r.skip ? ' · ข้ามสลิปที่เคยบันทึก ' + r.skip : ''}`, 6500);
@@ -476,9 +483,16 @@ async function handleSlipFiles(files, bg = false) { // bg: pulled from Google Dr
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
   fileQueue.push(...files);
-  if (S.busy) { S.busy.total += files.length; render(); return; } // a batch is already running: just join it
+  if (!bg) S.page = 'slip';
+  // A batch is already running: join it, and resolve only when these files are read and saved too
+  // (Google Drive marks a picture "read" when this resolves, so it must never resolve early).
+  if (batchRun) { if (S.busy) S.busy.total += files.length; render(); return batchRun; }
+  return (batchRun = (async () => { try { while (fileQueue.length && !perm.readOnly) await readBatch(); } finally { batchRun = null; } })());
+}
+let batchRun = null;
+async function readBatch() {
   const par = Math.min(readerCount(), fileQueue.length);
-  if (!bg) S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; S.slipTab = null; render();
+  S.busy = { done: 0, total: fileQueue.length, par }; S.slipTab = null; render();
   // While reading, only the progress moves; the slips are shown when every one of them has been read.
   const tick = () => { const p = Math.floor(S.busy.done / S.busy.total * 100), bar = $('#slip-busy .prog i'); if (!bar) return; bar.style.width = p + '%'; $('#slip-pct').textContent = p + '%'; $('#slip-count').textContent = `อ่านแล้ว ${S.busy.done} จาก ${S.busy.total} ใบ`; };
   const one = async f => {
@@ -492,7 +506,7 @@ async function handleSlipFiles(files, bg = false) { // bg: pulled from Google Dr
     try { tick(); } catch (e) { console.error(e); } // one bad picture must never stall the rest of the batch
   };
   try { await Promise.all(Array.from({ length: par }, async () => { while (fileQueue.length) await one(fileQueue.shift()); })); }
-  finally { S.busy = null; fileQueue.length = 0; }
+  finally { S.busy = null; }
   if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) { redecide(); render(); return accountPicker(); }
   sortByAccount(); redecide(); render();
   if (autoOn()) return autoCommit();
@@ -820,7 +834,12 @@ document.addEventListener('input', e => {
   if (M && layer.contains(t)) return M.onInput?.(t);
   if (t.id === 'memo' || t.id === 'amt') { S[t.id] = t.value; $('#tryres').innerHTML = tryRes(); }
   else if (t.id === 'q') { S.f.q = t.value; render(); }
+  // "to" day: some browsers only send "change" when the box loses focus, so the page waited for a click elsewhere.
+  // A day picked from the calendar applies at once; a day typed on the keyboard applies after a short pause.
+  else if (t.id === 'r-to' && okDay(t.value)) { clearTimeout(rangeT); rangeT = setTimeout(applyRange, Date.now() - keyAt < 400 ? 900 : 0); }
 });
+let rangeT = 0, keyAt = 0;
+document.addEventListener('keydown', () => { keyAt = Date.now(); }, true);
 const okDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && v >= '2000';
 // Take both range boxes as they stand now; a box left empty falls back to the other end.
 function applyRange() {
@@ -847,7 +866,7 @@ document.addEventListener('change', e => {
     to.min = v; if (to.value && to.value < v) to.value = '';
     to.focus(); try { to.showPicker(); } catch (e) { }
   }
-  else if (t.id === 'r-to') { if (okDay(t.value)) applyRange(); }
+  else if (t.id === 'r-to') { if (okDay(t.value)) { clearTimeout(rangeT); applyRange(); } }
   else if (t.id === 'vgroup') { S.vGroup = t.checked; if (!perm.readOnly) setSettings({ voucherGroup: t.checked }); render(); }
   else if (t.dataset.sf) {
     const s = S.slips.find(x => x.id === t.closest('[data-slip]').dataset.slip); if (!s) return; const f = t.dataset.sf;

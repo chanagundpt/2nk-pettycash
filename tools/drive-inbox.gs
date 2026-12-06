@@ -39,13 +39,23 @@ function doPost(e) {
     const bytes = Utilities.base64Decode(String(b.data || '').replace(/^data:[^,]*,/, '').replace(/\s/g, ''));
     if (bytes.length < 1000) throw new Error('ไม่มีรูปมาด้วย');
     if (bytes.length > 20e6) throw new Error('รูปใหญ่เกินไป');
+    // คำสั่งลัดส่งสลิปล่าสุดซ้ำทุกครั้งที่ปิดแอปธนาคาร: รูปเดิมที่เคยรับใน 3 วันนี้ไม่ต้องเก็บซ้ำ
+    const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(x => ((x + 256) % 256).toString(16).padStart(2, '0')).join('');
+    const props = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      const all = props.getProperties(), now = Date.now();
+      Object.keys(all).forEach(k => { if (k.indexOf('h:') === 0 && now - Number(all[k]) > 3 * 86400000) props.deleteProperty(k); });
+      if (all['h:' + hash] && now - Number(all['h:' + hash]) <= 3 * 86400000) return json({ ok: true, dup: true });
+    } finally { lock.releaseLock(); }
     const stamp = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
     const name = (String(b.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'slip') + '-' + stamp + '-' + Math.floor(Math.random() * 1e4) + '.jpg';
     folderIn(DriveApp, FOLDER).createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
+    props.setProperty('h:' + hash, String(Date.now())); // จำไว้หลังเก็บสำเร็จเท่านั้น
     res = { ok: true, name };
   } catch (err) { res = { error: String(err && err.message || err) }; }
-  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+  return json(res);
 }
+function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 function handle(q) {
   if (KEY.length < 12 || KEY.indexOf('เปลี่ยนเป็น') === 0) return { error: 'ยังไม่ได้ตั้ง KEY ในสคริปต์' };
