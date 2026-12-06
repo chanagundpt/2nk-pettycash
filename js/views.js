@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1204i';
-import { match, level } from './match.js?v=1204i';
-import { isClosed, beforeImport } from './slip.js?v=1204i';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1204i';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1204i';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1206a';
+import { match, level } from './match.js?v=1206a';
+import { isClosed, beforeImport } from './slip.js?v=1206a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1206a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1206a';
 
 const now = today();
 export const S = {
@@ -67,7 +67,7 @@ function vHome() {
   const dupes = v.list.filter(t => t.src !== 'excel' && t.t === 'o' && beforeImport(t.d)), dupSum = dupes.reduce((s, t) => s + t.a, 0);
   const dupAlert = dupes.length || v.balance < -0.005 ? `<div class="alert">${ic('warn')}<div><b>${dupes.length ? `มี ${dupes.length} รายการที่ถูกเพิ่มในช่วงที่นำเข้าจาก Excel แล้ว รวม ${fmt(dupSum, 2)}` : 'ยอดคงเหลือติดลบ'}</b><span class="sub">${dupes.length ? 'รายจ่ายช่วงนั้นอยู่ใน Excel ครบแล้ว รายการเหล่านี้จึงน่าจะซ้ำและทำให้ยอดคงเหลือต่ำกว่าจริง' : 'น่าจะมีรายการซ้ำหรือยอดเบิกที่ยังไม่ได้ลง'} เปิดดูแล้วลบรายการที่ซ้ำ</span></div><button class="btn bad sm" data-act="frecent-go">ดูรายการ</button></div>` : '';
   const nPool = pool().length;
-  const alert = (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอจับคู่กับรายการ</b><span class="sub">ระบบไม่แน่ใจว่าเป็นของรายการไหนจึงยังไม่แนบให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ไปเลือกรายการ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
+  const alert = (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอตรวจสอบ</b><span class="sub">ระบบไม่แน่ใจยอด วันที่ บัญชี หรือรายการที่ต้องแนบ จึงยังไม่ลงให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ตรวจสอบ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
   let hero = '';
   if (cur) {
     const avail = cur.open + cur.wd + cur.inc, pct = avail > 0 ? Math.min(100, cur.out / avail * 100) : 0;
@@ -179,9 +179,16 @@ export function tryRes() {
 // Stored slips that are attached to no entry yet (synced, so every device sees the same list).
 function poolCard() {
   const wait = pool(), lim = S.poolShow || 20; if (!wait.length) return '';
-  return `<div class="card" style="border-color:var(--warn)"><div class="head"><div><h2>${ic('slip')} สลิปรอจับคู่ ${wait.length} ใบ</h2><div class="sub">สลิปที่เก็บอยู่ในระบบแล้ว แต่ยังไม่ได้แนบกับรายการใด เพราะระบบไม่แน่ใจว่าเป็นของรายการไหนจึงไม่แนบให้เอง · ไม่มีผลต่อยอดคงเหลือ · แตะ “เลือกรายการ” เพื่อดูรูปและเลือกรายการที่ถูกต้อง</div></div></div>
-   ${wait.slice(0, lim).map(p => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${dS(p.d)}${p.s[0].at && p.s[0].at.length > 10 ? ' ' + p.s[0].at.slice(11) + ' น.' : ''} · <span class="num">${f2(p.a)}</span></b>${p.n ? ' · ' + esc(p.n) : ''}${p.r ? `<div class="note">${esc(p.r)}</div>` : ''}</div><button class="btn sm" data-act="pool-pick" data-v="${p.id}" data-w style="flex:none">เลือกรายการ</button></div>`).join('')}
+  return `<div class="card" style="border-color:var(--warn)"><div class="head"><div><h2>${ic('slip')} สลิปรอตรวจสอบ ${wait.length} ใบ</h2><div class="sub">เก็บรูปไว้ในระบบแล้ว แต่ระบบไม่แน่ใจจึงยังไม่ลงรายการให้ (เหตุผลอยู่ใต้แต่ละใบ) · ไม่มีผลต่อยอดคงเหลือ · เห็นเหมือนกันทุกเครื่อง · แตะ “ตรวจสอบ” เพื่อแนบกับรายการเดิม ลงเป็นรายการใหม่ หรือลบทิ้ง</div></div></div>
+   ${wait.slice(0, lim).map(p => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${dS(p.d)}${p.s[0].at && p.s[0].at.length > 10 ? ' ' + p.s[0].at.slice(11) + ' น.' : ''} · <span class="num">${f2(p.a)}</span></b>${p.n ? ' · ' + esc(p.n) : ''}${p.r ? `<div class="note">${esc(p.r)}</div>` : ''}</div><button class="btn sm" data-act="pool-pick" data-v="${p.id}" data-w style="flex:none">ตรวจสอบ</button></div>`).join('')}
    ${wait.length > lim ? `<div style="text-align:center;padding-top:12px"><button class="btn sm" data-act="pool-more">แสดงเพิ่ม (เหลืออีก ${wait.length - lim})</button></div>` : ''}</div>`;
+}
+// What the last batch did on its own: every entry it saved, so a wrong one is one tap away.
+function autoCard() {
+  const a = S.auto; if (!a) return '';
+  const byId = view().byId, rows = [...a.saved.map(id => [id, false]), ...a.flag.map(id => [id, true])].map(([id, f]) => [byId.get(id), f]).filter(x => x[0]);
+  return `<div class="card"><div class="head"><div><h2>${ic('check')} บันทึกให้อัตโนมัติแล้ว</h2><div class="sub">รายการใหม่ ${a.saved.length} · แนบกับรายการเดิม ${a.att}${a.flag.length ? ' · บันทึกแต่ไม่แน่ใจหมวด ' + a.flag.length : ''}${a.pool ? ' · รอตรวจสอบ ' + a.pool + ' ใบ' : ''}${a.skip ? ' · ข้ามสลิปที่เคยบันทึก ' + a.skip : ''} · แตะรายการเพื่อแก้ไข</div></div><button class="btn sm" data-act="auto-ok">รับทราบ</button></div>
+   ${rows.slice(0, 40).map(([t, f]) => `<div class="row" data-act="edit" data-v="${t.id}" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line);cursor:pointer"><div style="min-width:0"><b>${txLine(t)}</b>${f ? `<div class="note" style="color:var(--bad)">${esc(t.r || 'ต้องตรวจสอบ')}</div>` : ''}</div>${f ? '<span class="chip bad" style="flex:none">ต้องตรวจสอบ</span>' : '<span class="chip ok" style="flex:none">บันทึกแล้ว</span>'}</div>`).join('')}</div>`;
 }
 function vSlip() {
   const n = S.slips.length, acc = DB.settings.accounts[0];
@@ -210,9 +217,9 @@ function vSlip() {
   const out = n && !S.busy ? `<div class="card" style="${tab === 'hold' ? 'border-color:var(--warn)' : ''}"><div class="head"><div><h2>อ่านครบแล้ว ${n} รายการ</h2><div class="sub">เลือกกลุ่มที่จะจัดการ</div></div><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button></div>
     <div class="pills" style="max-width:100%;flex-wrap:wrap;margin-top:10px">${pills}</div>${body}</div>` : '';
   return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div>
-   ${busy}${S.busy ? '' : dropped + out + poolCard()}
+   ${S.driveNote && !S.busy ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b></div></div>` : ''}${busy}${S.busy ? '' : autoCard() + dropped + out + poolCard()}
    <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกกี่รูปก็ได้ ไม่จำกัดจำนวน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
-     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้ก่อนกดบันทึก</li><li>ถ้าไม่แน่ใจโน้ตในสลิป ระบบจะถามก่อนบันทึก</li><li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
+     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้</li>${acc ? '<li>อ่านเสร็จแล้ว<b>บันทึกให้เองทันที</b> ไม่ต้องกดบันทึก</li><li>ใบที่ไม่แน่ใจยอด วันที่ หรือบัญชี จะไม่ลงให้ แต่ไปอยู่ที่ “สลิปรอตรวจสอบ” · ใบที่ไม่แน่ใจแค่หมวด บันทึกไว้พร้อมป้าย “ต้องตรวจสอบ” · ทุกเครื่องเห็นที่หน้าภาพรวม</li>' : '<li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li>'}<li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
     <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
      <div class="row" style="margin:12px 0;flex-wrap:nowrap"><input class="field" id="memo" placeholder="เช่น bg ส่งของ" value="${esc(S.memo)}" style="flex:2"><input class="field num" id="amt" inputmode="decimal" placeholder="ยอดเงิน" value="${esc(S.amt)}" style="flex:1"></div><div id="tryres">${tryRes()}</div></div></div>`;
 }
@@ -282,6 +289,11 @@ function vSet() {
     <label>สลิปโอนกลุ่มที่ไม่มีโน้ต ให้จัดเข้าหมวด<select class="field" id="s-bulk"><option value="">ไม่ตั้ง (ถามทุกครั้ง)</option>${catOptions(s.bulkCat, 'o')}</select></label>
     <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="set-save" data-w>บันทึก</button></div></div>
    <div style="display:flex;flex-direction:column;gap:16px">
+    ${admin ? `<div class="card form"><h2>รับสลิปจาก Google Drive</h2><div class="sub">มือถือส่งรูปสลิปเข้าโฟลเดอร์ “สลิป 2NK” ใน Google Drive แล้วแอปดึงมาอ่านและบันทึกเองทุกครั้งที่เปิด (และทุก 5 นาทีระหว่างเปิดค้าง) · วิธีตั้งค่าอยู่ใน README หัวข้อ “รับสลิปจาก Google Drive”${DB.settings.accounts.length ? '' : ' · <b>ต้องตั้งบัญชี 2NK ก่อน</b> (อัปโหลดสลิปเองสักครั้ง ระบบจะให้เลือก)'}</div>
+     <label>Web app URL ของ Apps Script<input class="field" id="d-url" autocapitalize="none" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(DB.settings.drive?.url || '')}"></label>
+     <label>รหัสลับ (KEY ในสคริปต์)<input class="field" id="d-key" type="password" autocomplete="off" value="${esc(DB.settings.drive?.key || '')}"></label>
+     ${DB.settings.drive ? `<div class="sub">${S.driveErr ? '<span style="color:var(--bad)">ครั้งล่าสุดไม่สำเร็จ: ' + esc(S.driveErr) + '</span>' : S.driveAt ? 'เครื่องนี้ดึงล่าสุด ' + new Date(S.driveAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' : 'เชื่อมต่อแล้ว'}</div>` : ''}
+     <div class="row" style="justify-content:flex-end">${DB.settings.drive ? `<button class="btn" data-act="drive-now">${ic('cycle')}ดึงสลิปตอนนี้</button>` : ''}<button class="btn pri" data-act="drive-save" data-w>บันทึกและทดสอบ</button></div></div>` : ''}
     <div class="card form"><h2>นำเข้าและสำรองข้อมูล</h2><div class="sub">นำเข้า Excel ซ้ำได้ ระบบข้ามแถวที่เคยนำเข้าแล้ว</div>
      <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
     <div class="card form"><h2>ที่เก็บข้อมูล</h2>
@@ -299,8 +311,8 @@ function vSet() {
 const VIEWS = { home: vHome, tx: vTx, slip: vSlip, cyc: vCyc, cat: vCat, set: vSet };
 
 export function renderApp() {
-  const sess = S.session || {}, nRev = reviewCount();
-  const nav = PAGES.map(p => `<a data-go="${p[0]}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${ic(p[2])}<span>${p[1]}</span>${p[0] === 'tx' && nRev ? `<span class="badge">${nRev}</span>` : ''}</a>`);
+  const sess = S.session || {}, nRev = reviewCount(), nPool = pool().length;
+  const nav = PAGES.map(p => `<a data-go="${p[0]}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${ic(p[2])}<span>${p[1]}</span>${p[0] === 'tx' && nRev ? `<span class="badge">${nRev}</span>` : ''}${p[0] === 'slip' && nPool ? `<span class="badge">${nPool}</span>` : ''}</a>`);
   const st = { idle: 'ซิงก์แล้ว', saving: 'กำลังบันทึก…', offline: 'ออฟไลน์', error: 'ซิงก์ไม่สำเร็จ', local: 'เก็บในเครื่องนี้' }[sync.state];
   const tabs = [['home', 'ภาพรวม', 'home'], ['tx', 'รายการ', 'list'], ['slip', 'สลิป', 'up'], ['cyc', 'รอบเบิก', 'cycle'], ['cat', 'หมวดหมู่', 'tag']];
   return `<div class="app"><aside class="nav"><div class="brand"><div class="logo">${esc((DB.settings.company || '2NK').slice(0, 3))}</div><div class="brand-t"><b>${esc(DB.settings.company)} เงินสดย่อย</b><small>แผนก${esc(DB.settings.dept)}</small></div></div>

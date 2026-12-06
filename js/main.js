@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1204i';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1204i';
-import { GH } from './github.js?v=1204i';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1204i';
-import { match } from './match.js?v=1204i';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1204i';
-import { parseWorkbook, applyImport } from './importer.js?v=1204i';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1204i';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1204i';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206a';
+import { GH } from './github.js?v=1206a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206a';
+import { match } from './match.js?v=1206a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206a';
+import { parseWorkbook, applyImport } from './importer.js?v=1206a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState } from './views.js?v=1206a';
 
-import * as storeMod from './store.js?v=1204i';
-import * as viewsMod from './views.js?v=1204i';
-import * as slipMod from './slip.js?v=1204i';
+import * as storeMod from './store.js?v=1206a';
+import * as viewsMod from './views.js?v=1206a';
+import * as slipMod from './slip.js?v=1206a';
 
-import { idbGet, idbSet } from './idb.js?v=1204i';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1204i';
-import * as animMod from './anim.js?v=1204i';
+import { idbGet, idbSet } from './idb.js?v=1206a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206a';
+import * as animMod from './anim.js?v=1206a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -180,6 +180,8 @@ async function start(sess) {
   storeMod.onUploadsDone(upDone); onChange(upBar);
   requestAnim(); // first view after the data arrived
   onChange(storeChanged); storeMod.onRemoteChange(() => toast('อัปเดตข้อมูลล่าสุดจากหน้าจออื่นแล้ว', 2500)); render();
+  autoCommit(); // rows left waiting on this device by an older version
+  driveSync();
 }
 async function boot() {
   applyMode();
@@ -193,14 +195,14 @@ async function boot() {
 // ---------- entry dialog (new / edit) ----------
 function txModal(id, preset = {}) {
   const t = id ? view().byId.get(id) : null; if (id && !t) return;
-  const st = { type: t?.t || preset.t || 'o', catManual: !!t, slips: [...(t?.s || [])], added: [], armed: false };
+  const st = { type: t?.t || preset.t || 'o', catManual: !!t || !!preset.c, slips: [...(t?.s || preset.slips || [])], added: [], armed: false };
   const cyc = t ? view().cycles.find(c => c.no === t._cy) : null;
   openModal(`<h2>${t ? 'แก้ไขรายการ' : 'บันทึกรายการ'}</h2>
    ${t?.r ? `<div class="alert">${ic('warn')}<div><b>ต้องตรวจสอบ</b><span class="sub">${esc(t.r)}</span></div><button class="btn sm" data-m="ok" data-w>ยืนยันว่าถูกต้อง</button></div>` : ''}
    <div class="form"><div class="pills" style="align-self:flex-start"><button data-m="type" data-v="o" aria-pressed="${st.type === 'o'}">จ่ายออก</button><button data-m="type" data-v="i" aria-pressed="${st.type === 'i'}">รับเข้า</button></div>
-   <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label title="ไม่บังคับ ใช้เรียงลำดับรายการในวันเดียวกัน">เวลา (ไม่บังคับ)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : ''}"></label></div>
-   <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || '')}"></label>
-   <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c, st.type)}</select></label><div class="note" id="m-hint"></div>
+   <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label title="ไม่บังคับ ใช้เรียงลำดับรายการในวันเดียวกัน">เวลา (ไม่บังคับ)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : preset.a > 0 ? preset.a : ''}"></label></div>
+   <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || preset.n || '')}"></label>
+   <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c || preset.c, st.type)}</select></label><div class="note" id="m-hint"></div>
    <div><div class="sub" style="margin-bottom:6px">สลิป</div><div class="thumbs" id="m-thumbs"></div></div>
    ${t ? `<div class="note">${cyc && !cyc.pre ? 'อยู่ในรอบเบิกที่ ' + cyc.no + ' · ' : ''}ที่มา: ${{ excel: 'นำเข้าจาก Excel', slip: 'อัปโหลดสลิป', manual: 'กรอกเอง' }[t.src] || t.src}</div>` : ''}
    <div class="err" id="m-err"></div>
@@ -230,7 +232,9 @@ function txModal(id, preset = {}) {
             const amt = q.amount > 0 && q.amount <= left + 0.005 ? q.amount : left > 0.005 ? left : a; left = round2(Math.max(0, left - amt));
             slips.push({ id: q.id, ref: q.ref, h: q.hash, at: q.at || '', amt, p: await addSlipBlob(q.id, q.blob, ym(d)), ...(q.memo ? { m: q.memo } : {}), ...(q.amount > 0 && Math.abs(q.amount - amt) > 0.005 ? { tot: q.amount } : {}) });
           }
-          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || 'manual', ...(t ? {} : { r: '' }) });
+          if (preset.fromPool) slips.forEach(x => { if (x.id === preset.slips?.[0]?.id) x.amt = Math.min(a, x.tot || preset.a || a); });
+          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || (preset.fromPool ? 'slip' : 'manual'), ...(t ? {} : { r: '' }) });
+          if (preset.fromPool) delTx(preset.fromPool); // the waiting slip now has its entry
           if (st.catManual && n) learn(n, c);
           closeModal(); toast(t ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกรายการแล้ว'); flush();
         } catch (e) { err(e.message); }
@@ -317,9 +321,10 @@ async function poolModal(pid) {
      <div class="note">${c.t.n ? esc(c.t.n) + ' · ' : ''}${(c.t.s || []).length ? 'มีสลิปแล้ว ' + c.t.s.length + ' ใบ รวม ' + f2(c.t.a - c.room) : 'ยังไม่มีสลิป'}${c.room > 0.005 ? ' · ยังขาดอีก ' + f2(c.room) : ''}</div></div></label>`).join('') || '<div class="empty">ไม่มีรายการในวันนั้น</div>'}</div>
    <label style="display:block;margin-top:10px">ยอดของสลิปที่นับในรายการนี้<input class="field num" id="pp-amt" inputmode="decimal" value="${p.a || ''}"></label>
    <div class="note">ถ้าสลิปใบนี้จ่ายหลายรายการ ใส่เฉพาะยอดของรายการที่เลือก ส่วนที่เหลือจะรอจับคู่ต่อ</div>
-   <div class="err" id="m-err"></div><div class="row" style="justify-content:space-between"><button class="btn" data-m="del" data-w style="color:var(--bad)">ลบสลิปนี้ทิ้ง</button><span><button class="btn" data-m="close">ยกเลิก</button> <button class="btn pri" data-m="ok">แนบกับรายการที่เลือก</button></span></div>`, {
+   <div class="err" id="m-err"></div><div class="row" style="justify-content:space-between"><button class="btn" data-m="del" data-w style="color:var(--bad)">ลบสลิปนี้ทิ้ง</button><span><button class="btn" data-m="fresh" data-w>ลงเป็นรายการใหม่</button> <button class="btn pri" data-m="ok">แนบกับรายการที่เลือก</button></span></div>`, {
     noFocus: true,
     acts: {
+      fresh() { closeModal(); txModal(null, { d: p.d, a: p.a, n: p.n, c: p.c || pseudo.cat || '', t: p.t || 'o', slips: [{ ...rec, amt: p.a }], fromPool: p.id }); },
       zoom(el) { viewer([el.dataset.v]); },
       del(el) { if (!el.dataset.armed) { el.dataset.armed = 1; el.textContent = 'กดอีกครั้งเพื่อยืนยันลบ'; return; } delTx(p.id); closeModal(); toast('ลบสลิปที่รอจับคู่แล้ว'); flush(); },
       ok() {
@@ -357,15 +362,89 @@ function resplit(s) {
   if (s.split) return false; const rows = splitSlip(s); if (rows.length < 2) return false;
   rows.forEach(r => { categorize(r); r.acctAsk = s.acctAsk; }); S.slips.splice(S.slips.indexOf(s), 1, ...rows); return true;
 }
+// ---------- slips from Google Drive ----------
+// The phone puts every new slip into a Google Drive folder (tools/drive-inbox.gs serves it). Whenever the app is open
+// it takes the waiting pictures, reads and saves them like an upload. Each picture is handed to one device only.
+let driveRun = null;
+const driveCfg = () => { const d = DB.settings.drive || {}; return d.url && d.key ? d : null; };
+async function driveCall(params, cfg = driveCfg()) {
+  const u = new URL(cfg.url); u.searchParams.set('key', cfg.key); for (const k in params) u.searchParams.set(k, params[k]);
+  const r = await fetch(u, { redirect: 'follow' }); if (!r.ok) throw new Error('Google Drive ตอบกลับ ' + r.status);
+  const j = await r.json().catch(() => { throw new Error('ลิงก์ไม่ใช่สคริปต์รับสลิป (ตรวจว่า Deploy เป็น Web app และ Who has access: Anyone)'); });
+  if (j.error) throw new Error(j.error); return j;
+}
+function driveSync(manual = false) {
+  if (driveRun) return driveRun;
+  const cfg = driveCfg(); if (!cfg || !autoOn() || S.busy || (!manual && document.hidden)) return Promise.resolve();
+  return (driveRun = (async () => {
+    let total = 0;
+    try {
+      for (let round = 0; round < 25; round++) { // 25 × 8 pictures per visit at most; the rest waits for the next one
+        const r = await driveCall({ action: 'list' }); if (!r.files?.length) break;
+        const files = r.files.map(x => { const b = Uint8Array.from(atob(x.data), c => c.charCodeAt(0)); const f = new File([b], x.name, { type: x.type || 'image/jpeg' }); f.driveId = x.id; return f; });
+        S.driveNote = `กำลังอ่านสลิปจาก Google Drive ${files.length + (r.more || 0)} ใบ`; total += files.length;
+        await handleSlipFiles(files, true);
+        const bad = files.filter(f => f.bad).map(f => f.driveId), ok = files.filter(f => !f.bad).map(f => f.driveId);
+        if (ok.length) await driveCall({ action: 'done', ids: ok.join(',') });
+        if (bad.length) await driveCall({ action: 'bad', ids: bad.join(',') });
+        if (!r.more) break;
+      }
+      S.driveNote = ''; S.driveAt = Date.now(); S.driveErr = '';
+      if (manual && !total) toast('ไม่มีสลิปใหม่ใน Google Drive');
+    } catch (e) { S.driveNote = ''; S.driveErr = e.message; if (manual) toast('ดึงสลิปจาก Google Drive ไม่สำเร็จ: ' + e.message, 6000); }
+    finally { driveRun = null; render(); }
+  })());
+}
+setInterval(() => driveSync(), 5 * 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (S.driveAt || 0) > 60_000) driveSync(); });
+
+// ---------- hands-off saving ----------
+// Once the company account is known, nothing waits for a "save" press: what the system is sure of is saved straight away.
+// A row it is unsure of is still stored, never left on this device: saved with a "ต้องตรวจสอบ" flag when only its
+// category is in doubt, otherwise kept in "สลิปรอตรวจสอบ" (no effect on the balance). Both are synced, so whoever opens
+// the app on any device sees them on the home page.
+const recOf = (s, p) => { const memo = s.split ? s.split.memo : s.memo, tot = s.split ? s.split.total : 0;
+  return { id: s.imgId, ref: s.ref, h: s.hash, at: s.time && !s.dateGuess ? s.date + ' ' + s.time : '', amt: s.amount > 0 ? s.amount : 0, p, ...(s.split ? { sp: s.split.n } : {}), ...(memo ? { m: memo } : {}), ...(tot ? { tot } : {}) }; };
+function holdWhy(s) {
+  const k = s.choice?.kind || s.dec?.kind;
+  if (s.acctAsk) return 'ไม่แน่ใจว่าโอนจากบัญชี 2NK' + (s.acct ? ' (อ่านได้ ' + s.acct + ')' : ' (อ่านเลขบัญชีไม่ได้)') + ' ถ้าไม่ใช่ ลบสลิปนี้ทิ้ง';
+  if (s.dateGuess) return (s.problems.find(p => p.includes('วันที่')) || 'อ่านวันที่ไม่ได้') + ' ตรวจวันที่ก่อนลงรายการ';
+  if (!s.choice && k === 'ask') return s.dec.why || 'ไม่แน่ใจว่าเป็นรายการใหม่หรือของรายการเดิม';
+  if (!(s.amount > 0)) return 'อ่านยอดเงินไม่ได้ ดูยอดจากรูปแล้วกรอกเอง';
+  if (k === 'new' && s.type === 'o' && isClosed(s.date)) return 'อยู่ในช่วงที่ปิดยอดแล้ว ต้องแนบกับรายการเดิม';
+  return 'ไม่แน่ใจหมวด: ' + (s.res?.why || (s.memo ? 'โน้ตไม่ตรงกับหมวดใด' : 'อ่านโน้ตไม่ได้'));
+}
+const onlyCatDoubt = s => (s.choice?.kind || s.dec?.kind) === 'new' && !s.acctAsk && !s.dateGuess && s.amount > 0 && !!s.cat && !!s.date && !(s.type === 'o' && isClosed(s.date));
+const autoOn = () => !perm.readOnly && DB.settings.accounts.length > 0;
+async function autoCommit() {
+  if (!autoOn() || S.busy || !S.slips.length) return;
+  redecide();
+  const hold = S.slips.filter(s => slipState(s) === 'hold'), before = pool();
+  const waiting = s => before.some(p => (s.hash && p.s[0].h === s.hash) || (s.ref && p.s[0].ref === s.ref));
+  const r = await saveSlips(true); if (!r) return;
+  try {
+    const paths = new Map(), img = async s => { if (!paths.has(s.imgId)) paths.set(s.imgId, await addSlipBlob(s.imgId, s.blob, ym(s.date))); return paths.get(s.imgId); };
+    for (const s of hold) {
+      if (waiting(s)) { r.skip++; continue; } // this slip already waits for review
+      const why = holdWhy(s), rec = recOf(s, await img(s));
+      if (onlyCatDoubt(s)) r.flag.push(putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: why }).id);
+      else { addPool(rec, { d: s.date, a: s.amount > 0 ? s.amount : 0, n: s.memo, why, c: s.cat || '', t: s.type }); r.pool++; }
+    }
+  } catch (e) { fail(e); }
+  S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; S.slipShow = 30; S.slipTab = null;
+  S.auto = { at: Date.now(), ...r }; persistQueue(); render(); flush();
+  const doubt = r.flag.length + r.pool;
+  toast(`บันทึกให้แล้ว ${r.saved.length + r.att} รายการ${doubt ? ` · ไม่แน่ใจ ${doubt} รายการ รอตรวจสอบ` : ''}${r.skip ? ' · ข้ามสลิปที่เคยบันทึก ' + r.skip : ''}`, 6500);
+}
 const fileQueue = [];
-async function handleSlipFiles(files) {
+async function handleSlipFiles(files, bg = false) { // bg: pulled from Google Drive, so the screen stays where the user is
   files = [...files].filter(f => f.type.startsWith('image/')); if (!files.length) return;
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
   fileQueue.push(...files);
   if (S.busy) { S.busy.total += files.length; render(); return; } // a batch is already running: just join it
   const par = Math.min(readerCount(), fileQueue.length);
-  S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; S.slipTab = null; render();
+  if (!bg) S.page = 'slip'; S.busy = { done: 0, total: fileQueue.length, par }; S.slipTab = null; render();
   // While reading, only the progress moves; the slips are shown when every one of them has been read.
   const tick = () => { const p = Math.floor(S.busy.done / S.busy.total * 100), bar = $('#slip-busy .prog i'); if (!bar) return; bar.style.width = p + '%'; $('#slip-pct').textContent = p + '%'; $('#slip-count').textContent = `อ่านแล้ว ${S.busy.done} จาก ${S.busy.total} ใบ`; };
   const one = async f => {
@@ -374,7 +453,7 @@ async function handleSlipFiles(files) {
       if (slip.fastDup) S.slips.push(slip);
       else if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
-    } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
+    } catch (e) { f.bad = true; toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
     S.busy.done++;
     try { tick(); } catch (e) { console.error(e); } // one bad picture must never stall the rest of the batch
   };
@@ -382,6 +461,7 @@ async function handleSlipFiles(files) {
   finally { S.busy = null; fileQueue.length = 0; }
   if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) { redecide(); render(); return accountPicker(); }
   sortByAccount(); redecide(); render();
+  if (autoOn()) return autoCommit();
   const h = S.slips.filter(s => slipState(s) === 'hold').length, ok = S.slips.filter(s => slipState(s) === 'ready').length;
   toast(`อ่านครบแล้ว · มั่นใจ ${ok} รายการ${h ? ` · ต้องตรวจสอบ ${h} รายการ` : ''}`, 6000);
 }
@@ -414,7 +494,7 @@ function accountPicker() {
     <label class="cand"><input type="radio" name="acct" value=""><div><b>ยังไม่ตั้งตอนนี้</b><div class="note">เก็บทุกใบไว้ตรวจเอง ตั้งบัญชีทีหลังได้ในหน้าตั้งค่า</div></div></label></div>
    ${unread ? `<div class="sub">มี ${unread} ใบที่อ่านเลขบัญชีไม่ได้ ระบบจะถามทีละใบก่อนบันทึก</div>` : ''}
    <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn pri" data-m="ok">ยืนยัน</button></div>`, {
-    noFocus: true, onClose() { S.slips.forEach(s => { s.fresh = false; }); redecide(); render(); },
+    noFocus: true, onClose() { S.slips.forEach(s => { s.fresh = false; }); redecide(); render(); autoCommit(); },
     acts: { ok() {
       const el = $('input[name=acct]:checked', layer); if (!el) { $('#m-err').textContent = 'เลือกหนึ่งข้อ'; return; }
       if (el.value) { const g = groups.get(el.value); setSettings({ accounts: [{ d: g.d, n: g.n || '' }] }); sortByAccount(); }
@@ -487,11 +567,11 @@ function askModal(slip, after) {
   }, true);
 }
 // Saves what is ready. Rows the system is unsure about stay behind in "รอตรวจสอบ" and never block the rest.
-async function saveSlips() {
+async function saveSlips(auto = false) {
   redecide();
   const state = new Map(S.slips.map(s => [s, slipState(s)])), ready = S.slips.filter(s => state.get(s) === 'ready'), nSkip = S.slips.filter(s => state.get(s) === 'off').length;
-  if (!ready.length && !nSkip) return toast('ยังไม่มีรายการที่พร้อมบันทึก กด “ตรวจทีละใบ” ในกลุ่มรอตรวจสอบก่อน', 4500);
-  let nNew = 0, nAtt = 0; const paths = new Map(); // one stored image per slip, even when it is split into several entries
+  if (!auto && !ready.length && !nSkip) return toast('ยังไม่มีรายการที่พร้อมบันทึก กด “ตรวจทีละใบ” ในกลุ่มรอตรวจสอบก่อน', 4500);
+  let nNew = 0, nAtt = 0; const paths = new Map(), saved = []; // one stored image per slip, even when it is split into several entries
   try {
     for (const s of ready) {
       const k = s.choice?.kind || s.dec.kind;
@@ -506,18 +586,19 @@ async function saveSlips() {
         putTx({ id: t.id, s: mine ? t.s.map(x => x === mine ? join(x) : x) : [...(t.s || []), rec] }); nAtt++;
       }
       else {
-        putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' });
+        saved.push(putTx({ d: s.date, a: s.amount, c: s.cat, n: s.memo, t: s.type, s: [rec], src: 'slip', r: '' }).id);
         if (s.catManual && s.memo) learn(s.memo, s.cat); nNew++;
       }
       unpool(s.hash, s.ref);
     }
+    if (auto) return { saved, att: nAtt, skip: nSkip, flag: [], pool: 0 };
     const keepUrls = new Set(); S.slips.forEach(s => { if (state.get(s) === 'hold') keepUrls.add(s.url); });
     S.slips.forEach(s => { if (state.get(s) !== 'hold' && !keepUrls.has(s.url)) URL.revokeObjectURL(s.url); });
     S.slips = S.slips.filter(s => state.get(s) === 'hold'); S.slipShow = 30; S.slipTab = null;
     if (!S.slips.length) clearDropped();
     redecide(); render(); flush();
     toast(`บันทึกรายการใหม่ ${nNew} · แนบกับรายการเดิม ${nAtt}${nSkip ? ' · ข้ามสลิปซ้ำ ' + nSkip : ''}${S.slips.length ? ' · เหลือรอตรวจสอบ ' + S.slips.length : ''}`, 6000);
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); return null; }
 }
 // Walk through the held rows one at a time; stopping half-way keeps the rest for later.
 function reviewNext() {
@@ -628,6 +709,15 @@ function pwModal() {
 // ---------- actions ----------
 const VIEW_ACTS = new Set(['prev', 'next', 'period', 'msel', 'ftype', 'freview', 'frecent', 'frecent-go', 'review', 'cycmore']);
 const stepMonth = n => { S.txShow = 300; if (S.period === 'year') { S.year += n; return; } let m = S.month + n; if (m < 0) { m = 11; S.year--; } if (m > 11) { m = 0; S.year++; } S.month = m; };
+// Settings: check the Drive link before keeping it. The screen is redrawn only once it worked, so a failed try keeps what was typed.
+async function driveSave() {
+  const url = $('#d-url').value.trim(), key = $('#d-key').value.trim();
+  if (!url && !key) { setSettings({ drive: null }); toast('ปิดการรับสลิปจาก Google Drive แล้ว'); return; }
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return toast('ลิงก์ต้องเป็น Web app URL ของ Apps Script (ขึ้นต้น https://script.google.com/macros/s/ ลงท้าย /exec)', 6000);
+  if (key.length < 12) return toast('รหัสลับสั้นเกินไป ใช้อย่างน้อย 12 ตัว', 4500);
+  try { const r = await driveCall({ action: 'count' }, { url, key }); setSettings({ drive: { url, key } }); flush(); toast(`เชื่อมต่อ Google Drive แล้ว · มีสลิปรออ่าน ${r.waiting} ใบ`, 5000); if (r.waiting) driveSync(true); }
+  catch (e) { toast('เชื่อมต่อไม่สำเร็จ: ' + e.message, 7000); }
+}
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
   period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
@@ -645,10 +735,11 @@ const ACT = {
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
   'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); persistQueue(); }, 'slip-review'() { reviewNext(); return false; },
-  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; },
+  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; }, 'auto-ok'() { S.auto = null; }, 'drive-now'() { driveSync(true); return false; },
+  'drive-save'() { driveSave(); return false; }, // the screen is redrawn only once it worked, so a failed try keeps what was typed
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },
-  'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; }, 'slip-tab'(el) { S.slipTab = el.dataset.v; S.slipShow = 30; },
+  'drop-ok'() { clearDropped(); }, 'drop-show'() { S.dropShow = !S.dropShow; }, 'drop-restore'(el) { restoreDropped(el.dataset.v); autoCommit(); }, 'slip-more'() { S.slipShow = (S.slipShow || 30) + 60; }, 'slip-tab'(el) { S.slipTab = el.dataset.v; S.slipShow = 30; },
   newcyc() { newCycleModal(); return false; },
   vprint() { printVoucher(currentVoucher()); return false; },
   vpdf(el) { busyBtn(el, () => exportPdf(currentVoucher())); return false; }, vxlsx(el) { busyBtn(el, () => exportXlsx(currentVoucher())); return false; },

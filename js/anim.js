@@ -77,9 +77,15 @@ export function countUp(el, delay = 150, dur = 1100) {
 }
 
 // ---- 7. badge ----
+// Only when the count changed because of something the user just did, never from background saving or syncing
+// (slips pulled from Google Drive, another device's changes).
+let touchedAt = 0;
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touchedAt = Date.now(); }, true);
 function bumpBadge(root) {
-  const el = root.querySelector('.nav .badge'), cur = el ? el.textContent.trim() : '';
-  if (el && lastBadge !== null && cur !== lastBadge && !motionOff()) el.classList.add('mo-bump');
+  const now = {}; for (const el of root.querySelectorAll('.nav .badge')) now[el.parentNode.dataset.go] = el;
+  const cur = Object.fromEntries(Object.entries(now).map(([k, el]) => [k, el.textContent.trim()]));
+  if (lastBadge !== null && Date.now() - touchedAt < 3000 && !motionOff())
+    for (const k in now) if (cur[k] !== lastBadge[k]) now[k].classList.add('mo-bump');
   lastBadge = cur;
 }
 
