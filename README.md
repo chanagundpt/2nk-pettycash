@@ -50,13 +50,15 @@
 
 **2. ให้มือถือส่งสลิปขึ้น Drive เอง**
 
-*iPhone* (แอป Shortcuts มีในเครื่อง + ติดตั้งแอป Google Drive แล้วเปิดให้ใช้ในแอป Files: Files → เลือกดู → ⋯ → แก้ไข → เปิด Drive)
-1. Shortcuts → Automation → New Automation → **App** → เลือกแอปธนาคารที่ใช้จ่าย (เลือกได้หลายแอป) → ติ๊ก **Is Closed** → **Run Immediately**
-2. ใส่คำสั่งตามลำดับ
-   - **Find Photos** · Album = อัลบั้มที่แอปธนาคารเซฟสลิป (เช่น K PLUS) ถ้าไม่มีอัลบั้มของแอปใช้ Recents · Creation Date **is in the last 15 minutes**
+*iPhone* (แอป **คำสั่งลัด / Shortcuts** มีในเครื่อง ไม่ต้องติดตั้ง Google Drive: คำสั่งลัดส่งรูปตรงไปที่สคริปต์ สคริปต์เซฟลงโฟลเดอร์ให้)
+1. Shortcuts → Automation → **+** → **App** → ในประโยค "When **App** is **Opened**" แตะ **App** เลือกแอปธนาคาร แตะ **Opened** เปลี่ยนเป็น **Closed** → แตะ **>** เลือก **Run Immediately**
+2. ใส่คำสั่ง (พิมพ์ชื่อในช่อง Search ด้านล่าง)
+   - **Find Photos** · Album is (อัลบั้มของแอปธนาคาร เช่น K PLUS) · Date Taken is in the last **1 day** · Sort by Date Taken · Latest First · Limit **5**
    - **Convert Image** · to **JPEG**
-   - **Save File** · ปิด Ask Where to Save · ที่เก็บ = Google Drive / **สลิป 2NK**
-3. จากนี้ทุกครั้งที่ปิดแอปธนาคาร สลิปที่เพิ่งเซฟจะขึ้น Drive เอง (สลิปที่ส่งซ้ำ แอปเงินสดย่อยจะข้ามให้)
+   - **Repeat with Each** · item in **Converted Image**
+   - ภายใน Repeat: **Base64 Encode** · Repeat Item (แตะ **>** ตั้ง Line Breaks = **None**)
+   - ภายใน Repeat: **Get Contents of URL** · URL = Web app URL ของสคริปต์ · แตะ **>** → Method **POST** · Request Body **JSON** · เพิ่ม 2 ช่อง: `key` (Text) = รหัสลับ, `data` (Text) = **Base64 Encoded**
+3. กด **▶** ทดสอบ แล้วดูโฟลเดอร์ “สลิป 2NK” ใน Google Drive · ทุกครั้งที่ปิดแอปธนาคารจะส่ง 5 สลิปล่าสุดของวัน ใบที่เคยส่งแล้วแอปเงินสดย่อยข้ามให้
 
 *Android* (ใช้แอป **Autosync for Google Drive** ของ MetaCtrl ฟรี)
 1. ติดตั้ง → ล็อกอินบัญชี Google เดียวกับสคริปต์ → Create folder pair

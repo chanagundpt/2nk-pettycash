@@ -8,6 +8,7 @@
 // 3. Deploy → New deployment → Select type: Web app
 //      Execute as: Me · Who has access: Anyone → Deploy → อนุญาตสิทธิ์ (Advanced → Go to ... → Allow)
 // 4. คัดลอก Web app URL ไปใส่ในแอป: ตั้งค่า → รับสลิปจาก Google Drive พร้อมรหัสลับเดียวกับ KEY
+// แก้โค้ดทีหลัง: Deploy → Manage deployments → ✏️ → Version: New version → Deploy (ลิงก์เดิมใช้ต่อได้)
 //
 // สคริปต์นี้แตะเฉพาะโฟลเดอร์ "สลิป 2NK" และโฟลเดอร์ย่อยของมันเท่านั้น
 //   สลิป 2NK/              ← มือถือส่งรูปมาที่นี่
@@ -24,6 +25,25 @@ function doGet(e) {
   const q = (e && e.parameter) || {};
   let res;
   try { res = handle(q); } catch (err) { res = { error: String(err && err.message || err) }; }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// มือถือส่งรูปเข้ามาเอง (iPhone: คำสั่งลัด "Get Contents of URL" แบบ POST) → เซฟลงโฟลเดอร์ "สลิป 2NK"
+// ส่ง JSON: { "key": "<รหัสลับ>", "data": "<รูปแบบ base64>", "name": "<ชื่อไฟล์ ไม่ใส่ก็ได้>" }
+function doPost(e) {
+  let res;
+  try {
+    const b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (KEY.length < 12 || KEY.indexOf('เปลี่ยนเป็น') === 0) throw new Error('ยังไม่ได้ตั้ง KEY ในสคริปต์');
+    if (b.key !== KEY) throw new Error('รหัสลับไม่ถูกต้อง');
+    const bytes = Utilities.base64Decode(String(b.data || '').replace(/^data:[^,]*,/, '').replace(/\s/g, ''));
+    if (bytes.length < 1000) throw new Error('ไม่มีรูปมาด้วย');
+    if (bytes.length > 20e6) throw new Error('รูปใหญ่เกินไป');
+    const stamp = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
+    const name = (String(b.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'slip') + '-' + stamp + '-' + Math.floor(Math.random() * 1e4) + '.jpg';
+    folderIn(DriveApp, FOLDER).createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
+    res = { ok: true, name };
+  } catch (err) { res = { error: String(err && err.message || err) }; }
   return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
 }
 
