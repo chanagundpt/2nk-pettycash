@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206d';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206d';
-import { GH } from './github.js?v=1206d';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206d';
-import { match } from './match.js?v=1206d';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206d';
-import { parseWorkbook, applyImport } from './importer.js?v=1206d';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206d';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206d';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206e';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206e';
+import { GH } from './github.js?v=1206e';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206e';
+import { match } from './match.js?v=1206e';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206e';
+import { parseWorkbook, applyImport } from './importer.js?v=1206e';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206e';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206e';
 
-import * as storeMod from './store.js?v=1206d';
-import * as viewsMod from './views.js?v=1206d';
-import * as slipMod from './slip.js?v=1206d';
+import * as storeMod from './store.js?v=1206e';
+import * as viewsMod from './views.js?v=1206e';
+import * as slipMod from './slip.js?v=1206e';
 
-import { idbGet, idbSet } from './idb.js?v=1206d';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206d';
-import * as animMod from './anim.js?v=1206d';
+import { idbGet, idbSet } from './idb.js?v=1206e';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206e';
+import * as animMod from './anim.js?v=1206e';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -412,7 +412,7 @@ async function checkUsage(force = false) {
   if (!force && Date.now() - (S.usage.at || 0) < 12 * 3600_000) return usagePop();
   const u = { at: Date.now(), gh: S.usage.gh ?? null, drive: S.usage.drive ?? null };
   try { const b = await storeMod.repoBytes(); if (b != null) u.gh = b; } catch { }
-  try { if (driveCfg()) { const r = await driveCall({ action: 'count' }); if (r.used != null) u.drive = { used: r.used, limit: r.limit || 0 }; } } catch { }
+  try { if (driveCfg()) { const r = await driveCall({ action: 'count' }); if (r.used != null) { u.drive = { used: r.used, limit: r.limit || 0 }; u.driveErr = ''; } else u.driveErr = 'สคริปต์ยังเป็นเวอร์ชันเก่า (ตอน Deploy ต้องเลือก Version: New version ในรายการเดิม)'; } } catch (e) { u.driveErr = e.message; }
   S.usage = u; try { localStorage.setItem(USAGE_KEY, JSON.stringify(u)); } catch { }
   render(); usagePop();
 }
@@ -783,7 +783,7 @@ const ACT = {
   'slip-ask'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) askModal(s); return false; },
   'slip-del'(el) { S.slips = S.slips.filter(x => x.id !== el.dataset.v); redecide(); },
   'slip-clear'() { S.slips.forEach(s => URL.revokeObjectURL(s.url)); S.slips = []; clearDropped(); persistQueue(); }, 'slip-review'() { reviewNext(); return false; },
-  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; }, 'auto-ok'() { S.auto = null; }, 'usage-now'() { toast('กำลังเช็กพื้นที่…', 2500); checkUsage(true); return false; }, 'drive-now'() { driveSync(true); return false; },
+  'slip-dateok'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) { s.dateGuess = false; s.problems = s.problems.filter(p => !p.includes('วันที่')); if (!s.split && !s.catManual) { const rows = splitSlip(s); if (rows.length > 1) { rows.forEach(r => categorize(r)); S.slips.splice(S.slips.indexOf(s), 1, ...rows); } else categorize(s); } redecide(); } }, 'slip-save'() { saveSlips(); return false; }, 'auto-ok'() { S.auto = null; }, 'usage-now'() { toast('กำลังเช็กพื้นที่…', 2500); checkUsage(true).then(() => { const u = S.usage; toast(u.driveErr && driveCfg() ? 'GitHub เช็กแล้ว · Google Drive เช็กไม่ได้: ' + u.driveErr : 'เช็กพื้นที่แล้ว', u.driveErr ? 9000 : 3000); }); return false; }, 'drive-now'() { driveSync(true); return false; },
   'drive-save'() { driveSave(); return false; }, // the screen is redrawn only once it worked, so a failed try keeps what was typed
   'slip-memo'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) memoAskModal(s); return false; },
   'slip-acct'(el) { const s = S.slips.find(x => x.id === el.dataset.v); if (s) acctAskModal(s); return false; },

@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1206d';
-import { match, level } from './match.js?v=1206d';
-import { isClosed, beforeImport } from './slip.js?v=1206d';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1206d';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1206d';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1206e';
+import { match, level } from './match.js?v=1206e';
+import { isClosed, beforeImport } from './slip.js?v=1206e';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1206e';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1206e';
 
 const now = today();
 export const S = {
@@ -313,7 +313,7 @@ function vSet() {
      <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
     <div class="card form"><h2>ที่เก็บข้อมูล</h2>
      <div class="kv"><span>แหล่งข้อมูล</span><b>${isRemote() ? 'GitHub · ' + esc(sess.owner + '/' + sess.repo) : 'เครื่องนี้เท่านั้น'}</b><span>สถานะ</span><b>${esc(syncTxt)}</b></div>
-     ${isRemote() ? `${usageRows() || '<div class="sub">ยังไม่ได้เช็กพื้นที่</div>'}${S.usage?.at ? `<div class="note">เช็กล่าสุด ${new Date(S.usage.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} น.${DB.settings.drive && !S.usage.drive ? ' · Google Drive: อัปเดตสคริปต์เป็นเวอร์ชันล่าสุดเพื่อดูพื้นที่' : ''}</div>` : ''}<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button><button class="btn sm" data-act="usage-now">เช็กพื้นที่</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
+     ${isRemote() ? `${usageRows() || '<div class="sub">ยังไม่ได้เช็กพื้นที่</div>'}${S.usage?.at ? `<div class="note">เช็กล่าสุด ${new Date(S.usage.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} น.${DB.settings.drive && S.usage.driveErr ? ' · Google Drive เช็กไม่ได้: ' + esc(S.usage.driveErr) : DB.settings.drive && !S.usage.drive ? ' · Google Drive: กด “เช็กพื้นที่” อีกครั้ง' : ''}</div>` : ''}<div class="row"><button class="btn sm" data-act="sync-now">${ic('cycle')}ซิงก์ตอนนี้</button><button class="btn sm" data-act="usage-now">เช็กพื้นที่</button></div>` : '<div class="sub">โหมดนี้ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้ เครื่องอื่นจะไม่เห็น ควรดาวน์โหลดไฟล์สำรองเป็นระยะ</div>'}</div>
     <div class="card form"><h2>การแสดงผล</h2><div class="pills" style="align-self:flex-start">${[['auto', 'มืด'], ['light', 'สว่าง']].map(o => `<button data-act="mode" data-v="${o[0]}" aria-pressed="${(mode === 'dark' ? 'auto' : mode) === o[0]}">${o[1]}</button>`).join('')}</div></div>
    </div></div>
   <div class="sub">เวอร์ชันโปรแกรม ${esc(BUILD)}${buildWhen() ? ' · อัปเดตล่าสุด ' + buildWhen() : ''}</div>
