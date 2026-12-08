@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1208d';
-import { match } from './match.js?v=1208d';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208d';
+import { DB, view, revision } from './store.js?v=1208e';
+import { match } from './match.js?v=1208e';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208e';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -32,7 +32,17 @@ function release(h) {
   if (next) return next(h);
   h.busy = false; if (POOL.every(x => !x.busy)) { clearTimeout(stopT); stopT = setTimeout(stopReader, 90000); } // keep warm for the next batch
 }
-export async function stopReader() { clearTimeout(stopT); if (POOL.some(x => x.busy)) return; for (const h of POOL.splice(0)) { try { await h.w?.terminate(); } catch { } } }
+export async function stopReader() { clearTimeout(stopT); if (POOL.some(x => x.busy)) return; for (const h of POOL.splice(0)) { try { await h.w?.terminate(); } catch { } } const t = thaiW; thaiW = null; try { (await t)?.terminate(); } catch { } }
+// A Thai-only reader, for a second look at a memo the mixed Thai+English reader got wrong. On small slip images the
+// mixed reader sometimes turns Thai into English look-alikes ("ตีกลับ" -> "ANAL", "อฟ" -> "an"); Thai-only cannot.
+// It is only asked when the first reading names no known category, so English memos (FDA, The Mall) never reach it.
+let thaiW = null, thaiQ = Promise.resolve();
+function thaiReader() {
+  if (!thaiW) thaiW = (async () => { await loadScript(V + 'tesseract/tesseract.min.js'); const base = new URL(V + 'tesseract/', location.href).href;
+    return window.Tesseract.createWorker(['tha'], 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true }); })().catch(e => { thaiW = null; throw e; });
+  return thaiW;
+}
+export async function readMemoThai(canvas) { const run = thaiQ.then(async () => readMemoAgain(canvas, { w: await thaiReader() })); thaiQ = run.catch(() => {}); return run; } // one at a time
 export async function readSlipText(canvas, onProgress, h) {
   h.onProgress = onProgress; const { data } = await h.w.recognize(canvas);
   return data.text || '';
@@ -285,6 +295,12 @@ export async function processFile(file, onProgress, accounts = []) {
     // readings is kept: the one whose amounts add up to the slip, then the one whose words are recognised.
     if (!slip.readFailed && !(slip.bulk && slip.memo)) {
       try { const m2 = parseSlipText(await readMemoAgain(canvas, h)).memo; slip.memo1 = slip.memo; slip.memo2 = m2; slip.memo = betterMemo(slip.memo, m2, slip.amount, slip.type); } catch { }
+      // Third look, Thai only, when the memo still names nothing we know. Its reading is taken only if it names a category confidently.
+      const sure = m => !!m && (!!DB.learned[nz(m)] || (match(m, 0, slip.type)[0]?.s || 0) >= 0.8);
+      if (!sure(slip.memo)) {
+        try { const m3 = fixLookalikes(parseSlipText(await readMemoThai(canvas)).memo); slip.memo3 = m3;
+          if (m3 && m3 !== slip.memo && sure(m3) && !memoParts(slip.memo).parts) slip.memo = m3; } catch { }
+      }
     }
     // Account check, second opinion: unless the first read already shows the company account as sender, look again.
     if (accounts.length && !slip.readFailed && accountStatus(slip, accounts) !== 'mine' && (slip.amount > 0 || slip.accts?.length || /สำเร็จ|โอนเงิน|จำนวน|transfer|amount/i.test(slip.text))) {
