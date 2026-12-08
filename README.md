@@ -57,8 +57,11 @@
    - **Convert Image** · to **JPEG**
    - **Repeat with Each** · item in **Converted Image**
    - ภายใน Repeat: **Base64 Encode** · Repeat Item (แตะ **>** ตั้ง Line Breaks = **None**)
-   - ภายใน Repeat: **Get Contents of URL** · URL = Web app URL ของสคริปต์ · แตะ **>** → Method **POST** · Request Body **JSON** · เพิ่ม 2 ช่อง: `key` (Text) = รหัสลับ, `data` (Text) = **Base64 Encoded**
-3. กด **▶** ทดสอบ แล้วดูโฟลเดอร์ “สลิป 2NK” ใน Google Drive · ทุกครั้งที่ปิดแอปธนาคารจะส่ง 5 สลิปล่าสุดของวัน ใบที่เคยส่งแล้วแอปเงินสดย่อยข้ามให้
+   - ต่อจาก **End Repeat** (นอก Repeat): **Combine Text** · Repeat Results · แตะ New Lines เปลี่ยนเป็น **Custom** แล้วพิมพ์ `,`
+   - นอก Repeat: **Get Contents of URL** · URL = Web app URL ของสคริปต์ · แตะ **>** → Method **POST** · Request Body **JSON** · เพิ่ม 2 ช่อง: `key` (Text) = รหัสลับ, `data` (Text) = **Combined Text**
+3. กด **▶** ทดสอบ แล้วดูโฟลเดอร์ “สลิป 2NK” ใน Google Drive · ทุกครั้งที่ปิดแอปธนาคารจะส่ง 5 สลิปล่าสุดของวันในคำขอเดียว ใบที่เคยส่งแล้วสคริปต์ข้ามให้
+   - ถ้าเห็น “The request timed out” นานๆ ครั้ง ไม่ต้องทำอะไร: ลิงก์ของ Google ค้างได้เป็นบางครั้ง สลิปชุดนั้นจะถูกส่งอีกรอบตอนปิดแอปธนาคารครั้งถัดไป
+   - อย่าใส่ Get Contents of URL ไว้ใน Repeat (ส่งทีละรูป 5 ครั้ง โอกาสเจอค้างสูงกว่าส่งครั้งเดียวมาก)
 
 *Android* (ใช้แอป **Autosync for Google Drive** ของ MetaCtrl ฟรี)
 1. ติดตั้ง → ล็อกอินบัญชี Google เดียวกับสคริปต์ → Create folder pair

@@ -29,29 +29,36 @@ function doGet(e) {
 }
 
 // มือถือส่งรูปเข้ามาเอง (iPhone: คำสั่งลัด "Get Contents of URL" แบบ POST) → เซฟลงโฟลเดอร์ "สลิป 2NK"
-// ส่ง JSON: { "key": "<รหัสลับ>", "data": "<รูปแบบ base64>", "name": "<ชื่อไฟล์ ไม่ใส่ก็ได้>" }
+// ส่ง JSON: { "key": "<รหัสลับ>", "data": "<รูป base64>", "name": "<ชื่อไฟล์ ไม่ใส่ก็ได้>" }
+// ส่งหลายรูปในครั้งเดียวได้: data = รูป base64 หลายรูปคั่นด้วยจุลภาค (,) หรือเป็น array
+// (ส่งครั้งเดียวดีกว่าวนส่งทีละรูป: ลิงก์ Google Apps Script ค้างได้เป็นบางครั้ง ยิ่งส่งหลายครั้งยิ่งเจอบ่อย)
 function doPost(e) {
   let res;
   try {
     const b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (KEY.length < 12 || KEY.indexOf('เปลี่ยนเป็น') === 0) throw new Error('ยังไม่ได้ตั้ง KEY ในสคริปต์');
     if (b.key !== KEY) throw new Error('รหัสลับไม่ถูกต้อง');
-    const bytes = Utilities.base64Decode(String(b.data || '').replace(/^data:[^,]*,/, '').replace(/\s/g, ''));
-    if (bytes.length < 1000) throw new Error('ไม่มีรูปมาด้วย');
-    if (bytes.length > 20e6) throw new Error('รูปใหญ่เกินไป');
+    const parts = (Array.isArray(b.data) ? b.data.map(String) : String(b.data || '').replace(/data:[^,]*,/g, '').split(','))
+      .map(s => s.replace(/^data:[^,]*,/, '').replace(/\s/g, '')).filter(s => s.length > 100).slice(0, 20);
+    const imgs = parts.map(s => Utilities.base64Decode(s)).filter(x => x.length >= 1000 && x.length <= 20e6);
+    if (!imgs.length) throw new Error('ไม่มีรูปมาด้วย');
     // คำสั่งลัดส่งสลิปล่าสุดซ้ำทุกครั้งที่ปิดแอปธนาคาร: รูปเดิมที่เคยรับใน 3 วันนี้ไม่ต้องเก็บซ้ำ
-    const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(x => ((x + 256) % 256).toString(16).padStart(2, '0')).join('');
-    const props = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock(); lock.waitLock(20000);
-    try {
-      const all = props.getProperties(), now = Date.now();
-      Object.keys(all).forEach(k => { if (k.indexOf('h:') === 0 && now - Number(all[k]) > 3 * 86400000) props.deleteProperty(k); });
-      if (all['h:' + hash] && now - Number(all['h:' + hash]) <= 3 * 86400000) return json({ ok: true, dup: true });
-    } finally { lock.releaseLock(); }
-    const stamp = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
-    const name = (String(b.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'slip') + '-' + stamp + '-' + Math.floor(Math.random() * 1e4) + '.jpg';
-    folderIn(DriveApp, FOLDER).createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
-    props.setProperty('h:' + hash, String(Date.now())); // จำไว้หลังเก็บสำเร็จเท่านั้น
-    res = { ok: true, name };
+    const md5 = x => Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, x).map(v => ((v + 256) % 256).toString(16).padStart(2, '0')).join('');
+    const props = PropertiesService.getScriptProperties(), all = props.getProperties(), now = Date.now(), DAYS3 = 3 * 86400000;
+    Object.keys(all).forEach(k => { if (k.indexOf('h:') === 0 && now - Number(all[k]) > DAYS3) props.deleteProperty(k); });
+    const stamp = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss'), base = String(b.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'slip';
+    const seen = {}, saved = []; let dup = 0, folder = null;
+    imgs.forEach(bytes => {
+      const hash = md5(bytes);
+      if (seen[hash] || (all['h:' + hash] && now - Number(all['h:' + hash]) <= DAYS3)) { dup++; return; }
+      seen[hash] = true;
+      folder = folder || folderIn(DriveApp, FOLDER);
+      const name = base + '-' + stamp + '-' + Math.floor(Math.random() * 1e4) + '.jpg';
+      folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', name));
+      props.setProperty('h:' + hash, String(Date.now())); // จำไว้หลังเก็บสำเร็จเท่านั้น
+      saved.push(name);
+    });
+    res = { ok: true, saved: saved.length, dup, name: saved[0] };
   } catch (err) { res = { error: String(err && err.message || err) }; }
   return json(res);
 }
