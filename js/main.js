@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1206e';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1206e';
-import { GH } from './github.js?v=1206e';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1206e';
-import { match } from './match.js?v=1206e';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1206e';
-import { parseWorkbook, applyImport } from './importer.js?v=1206e';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1206e';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1206e';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1208a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1208a';
+import { GH } from './github.js?v=1208a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1208a';
+import { match } from './match.js?v=1208a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1208a';
+import { parseWorkbook, applyImport } from './importer.js?v=1208a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1208a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1208a';
 
-import * as storeMod from './store.js?v=1206e';
-import * as viewsMod from './views.js?v=1206e';
-import * as slipMod from './slip.js?v=1206e';
+import * as storeMod from './store.js?v=1208a';
+import * as viewsMod from './views.js?v=1208a';
+import * as slipMod from './slip.js?v=1208a';
 
-import { idbGet, idbSet } from './idb.js?v=1206e';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1206e';
-import * as animMod from './anim.js?v=1206e';
+import { idbGet, idbSet } from './idb.js?v=1208a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1208a';
+import * as animMod from './anim.js?v=1208a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -367,9 +367,18 @@ function resplit(s) {
 // it takes the waiting pictures, reads and saves them like an upload. Each picture is handed to one device only.
 let driveRun = null;
 const driveCfg = () => { const d = DB.settings.drive || {}; return d.url && d.key ? d : null; };
-async function driveCall(params, cfg = driveCfg()) {
+// Google's script link sometimes never answers. Give up after 40 s and try once more, so the app never waits forever.
+// A "list" that was cut off leaves its pictures in "กำลังอ่าน"; the script hands them back after 30 minutes.
+async function driveCall(params, cfg = driveCfg(), tries = 2) {
   const u = new URL(cfg.url); u.searchParams.set('key', cfg.key); for (const k in params) u.searchParams.set(k, params[k]);
-  const r = await fetch(u, { redirect: 'follow' }); if (!r.ok) throw new Error('Google Drive ตอบกลับ ' + r.status);
+  let r;
+  for (let i = 1; ; i++) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 40_000);
+    try { r = await fetch(u, { redirect: 'follow', signal: ac.signal }); break; }
+    catch (e) { if (e.name !== 'AbortError') throw e; if (i >= tries) throw new Error('Google Drive ไม่ตอบ (รอเกิน 40 วินาที) ลองกดอีกครั้ง'); }
+    finally { clearTimeout(t); }
+  }
+  if (!r.ok) throw new Error('Google Drive ตอบกลับ ' + r.status);
   const j = await r.json().catch(() => { throw new Error('ลิงก์ไม่ใช่สคริปต์รับสลิป (ตรวจว่า Deploy เป็น Web app และ Who has access: Anyone)'); });
   if (j.error) throw new Error(j.error); return j;
 }
@@ -394,7 +403,7 @@ function driveSync(manual = false) {
         if (!r.more) break;
       }
       S.driveNote = ''; S.driveAt = Date.now(); S.driveErr = '';
-      if (manual && !total) toast('ไม่มีสลิปใหม่ใน Google Drive');
+      if (manual) toast(total ? `อ่านสลิปจาก Google Drive ${total} ใบแล้ว · ใบที่ซ้ำกับรายการเดิมข้ามให้` : 'ไม่มีสลิปใหม่ใน Google Drive', 5000);
     } catch (e) { S.driveNote = ''; S.driveErr = e.message; if (manual) toast('ดึงสลิปจาก Google Drive ไม่สำเร็จ: ' + e.message, 6000); }
     finally { driveRun = null; render(); }
   })());
