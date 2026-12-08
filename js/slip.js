@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1208c';
-import { match } from './match.js?v=1208c';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208c';
+import { DB, view, revision } from './store.js?v=1208d';
+import { match } from './match.js?v=1208d';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208d';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -439,6 +439,10 @@ export function accountStatus(slip, accounts) {
   const is = d => accounts.some(a => a.d === d), near = d => accounts.some(a => editDist1(a.d, d) || (a.d.length >= 4 && d.includes(a.d)) || (d.length >= 4 && a.d.includes(d)));
   const seen = t => accounts.some(a => new RegExp('(^|[^\\d.,])' + a.d + '(?!\\d)').test(t || ''));
   if (is(a1[0]) || is(a2[0]) || is(a3[0])) return 'mine';              // any read shows the company account as the sender
+  // Money coming IN: another account sends, the company account is the receiver (the second account, lower on the slip).
+  // Every read that found two accounts must agree, and at least two reads must say so. The owner keys income in by hand.
+  const pairs = [a1, a2, a3].filter(a => a.length >= 2);
+  if (pairs.length >= 2 && pairs.every(a => !is(a[0]) && !near(a[0]) && is(a[1]))) return 'in';
   // Any trace of the company account anywhere, or a near miss: a person decides.
   const all = [...a1, ...a2, ...a3];
   if (all.some(is) || all.some(near) || seen(slip.text) || seen(slip.text2) || seen(slip.text3)) return 'unsure';

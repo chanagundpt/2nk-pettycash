@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1208c';
-import { match, level } from './match.js?v=1208c';
-import { isClosed, beforeImport } from './slip.js?v=1208c';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1208c';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1208c';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1208d';
+import { match, level } from './match.js?v=1208d';
+import { isClosed, beforeImport } from './slip.js?v=1208d';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1208d';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1208d';
 
 const now = today();
 export const S = {
@@ -209,10 +209,10 @@ function vSlip() {
   const n = S.slips.length, acc = DB.settings.accounts[0];
   const ready = S.slips.filter(s => slipState(s) === 'ready'), hold = S.slips.filter(s => slipState(s) === 'hold'), off = S.slips.filter(s => slipState(s) === 'off');
   const nAtt = ready.filter(s => (s.choice?.kind || s.dec?.kind) === 'attach').length, lim = S.slipShow || 30;
-  const dr = S.dropped?.items || [], byWhy = {}; dr.forEach(d => { const k = d.dropWhy === 'notslip' ? 'ไม่ใช่สลิป' : d.acct ? 'บัญชีลงท้าย ' + d.acct : 'อ่านบัญชีไม่ได้'; byWhy[k] = (byWhy[k] || 0) + 1; });
+  const dr = S.dropped?.items || [], byWhy = {}; dr.forEach(d => { const k = d.dropWhy === 'notslip' ? 'ไม่ใช่สลิป' : d.dropWhy === 'in' ? 'โอนเข้าบัญชีบริษัท' : d.acct ? 'บัญชีลงท้าย ' + d.acct : 'อ่านบัญชีไม่ได้'; byWhy[k] = (byWhy[k] || 0) + 1; });
   const dropped = dr.length ? `<div class="card" style="border-color:color-mix(in srgb,var(--pri) 40%,var(--line))"><div class="head"><div><h2>คัดออก ${dr.length} รูป</h2><div class="sub">${Object.entries(byWhy).map(([k, c]) => esc(k) + ' ' + c + ' รูป').join(' · ')} · รูปเหล่านี้จะไม่ถูกบันทึก ถ้าคัดผิดกด “นำกลับ”</div></div>
     <div class="row"><button class="btn sm" data-act="drop-show">${S.dropShow ? 'ซ่อนรูป' : 'ดูรูปที่คัดออก'}</button><button class="btn sm" data-act="drop-ok">ทิ้งทั้งหมด</button></div></div>
-    ${S.dropShow ? `<div class="dropgrid">${dr.slice(0, 120).map(d => `<figure><img src="${d.url}" alt="รูปที่คัดออก" data-act="zoom" data-v="${d.url}"><figcaption>${d.dropWhy === 'notslip' ? 'ไม่ใช่สลิป' : d.acct ? 'บัญชี ' + esc(d.acct) : 'อ่านบัญชีไม่ได้'}${d.amount > 0 ? '<br>' + f2(d.amount) : ''}</figcaption><button class="btn sm" data-act="drop-restore" data-v="${d.id}">นำกลับ</button></figure>`).join('')}</div>${dr.length > 120 ? `<div class="sub">แสดง 120 รูปแรก จาก ${dr.length}</div>` : ''}` : ''}</div>` : '';
+    ${S.dropShow ? `<div class="dropgrid">${dr.slice(0, 120).map(d => `<figure><img src="${d.url}" alt="รูปที่คัดออก" data-act="zoom" data-v="${d.url}"><figcaption>${d.dropWhy === 'notslip' ? 'ไม่ใช่สลิป' : d.dropWhy === 'in' ? 'โอนเข้าบัญชีบริษัท' : d.acct ? 'บัญชี ' + esc(d.acct) : 'อ่านบัญชีไม่ได้'}${d.amount > 0 ? '<br>' + f2(d.amount) : ''}</figcaption><button class="btn sm" data-act="drop-restore" data-v="${d.id}">นำกลับ</button></figure>`).join('')}</div>${dr.length > 120 ? `<div class="sub">แสดง 120 รูปแรก จาก ${dr.length}</div>` : ''}` : ''}</div>` : '';
   // While the batch is being read only the progress is shown; the slips appear once every one of them is done.
   const pct = S.busy ? Math.floor(S.busy.done / S.busy.total * 100) : 0;
   const busy = S.busy ? `<div class="card" id="slip-busy"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:nowrap"><b>กำลังอ่านสลิป</b><b class="num" id="slip-pct" style="font-size:22px">${pct}%</b></div>
