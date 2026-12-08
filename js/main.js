@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1208a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1208a';
-import { GH } from './github.js?v=1208a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1208a';
-import { match } from './match.js?v=1208a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1208a';
-import { parseWorkbook, applyImport } from './importer.js?v=1208a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1208a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1208a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1208b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1208b';
+import { GH } from './github.js?v=1208b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1208b';
+import { match } from './match.js?v=1208b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1208b';
+import { parseWorkbook, applyImport } from './importer.js?v=1208b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1208b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1208b';
 
-import * as storeMod from './store.js?v=1208a';
-import * as viewsMod from './views.js?v=1208a';
-import * as slipMod from './slip.js?v=1208a';
+import * as storeMod from './store.js?v=1208b';
+import * as viewsMod from './views.js?v=1208b';
+import * as slipMod from './slip.js?v=1208b';
 
-import { idbGet, idbSet } from './idb.js?v=1208a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1208a';
-import * as animMod from './anim.js?v=1208a';
+import { idbGet, idbSet } from './idb.js?v=1208b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1208b';
+import * as animMod from './anim.js?v=1208b';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -367,6 +367,9 @@ function resplit(s) {
 // it takes the waiting pictures, reads and saves them like an upload. Each picture is handed to one device only.
 let driveRun = null;
 const driveCfg = () => { const d = DB.settings.drive || {}; return d.url && d.key ? d : null; };
+// This device's claim tag. When Google loses the answer to "list", the pictures already sit in "กำลังอ่าน" marked
+// with this tag, and the next "list" from this device gets them back at once instead of after the 10-minute hand-back.
+const driveClaim = (() => { try { let c = localStorage.getItem('pc2nk:driveClaim'); if (!c) { c = Math.random().toString(36).slice(2, 12); localStorage.setItem('pc2nk:driveClaim', c); } return c; } catch { return Math.random().toString(36).slice(2, 12); } })();
 // Google's script link sometimes never answers. Give up after 40 s and try once more, so the app never waits forever.
 // A "list" that was cut off leaves its pictures in "กำลังอ่าน"; the script hands them back after 30 minutes.
 async function driveCall(params, cfg = driveCfg(), tries = 2) {
@@ -392,7 +395,7 @@ function driveSync(manual = false) {
     let total = 0;
     try {
       for (let round = 0; round < 25; round++) { // 25 × 8 pictures per visit at most; the rest waits for the next one
-        const r = await driveCall({ action: 'list' }); if (!r.files?.length) break;
+        const r = await driveCall({ action: 'list', claim: driveClaim }); if (!r.files?.length) break;
         const files = r.files.map(x => { const b = Uint8Array.from(atob(x.data), c => c.charCodeAt(0)); const f = new File([b], x.name, { type: x.type || 'image/jpeg' }); f.driveId = x.id; return f; });
         S.driveNote = `กำลังอ่านสลิปจาก Google Drive ${files.length + (r.more || 0)} ใบ`; total += files.length;
         if (manual && round === 0) toast(S.driveNote + ' · ดูความคืบหน้าที่หน้าอัปโหลดสลิป', 5000);

@@ -12,14 +12,15 @@
 //
 // สคริปต์นี้แตะเฉพาะโฟลเดอร์ "สลิป 2NK" และโฟลเดอร์ย่อยของมันเท่านั้น
 //   สลิป 2NK/              ← มือถือส่งรูปมาที่นี่
-//   สลิป 2NK/กำลังอ่าน/     ← แอปเครื่องหนึ่งรับไปอ่านแล้ว (เครื่องอื่นจะไม่รับซ้ำ) ค้างเกิน 30 นาทีจะคืนกลับ
+//   สลิป 2NK/กำลังอ่าน/     ← แอปเครื่องหนึ่งรับไปอ่านแล้ว (เครื่องอื่นจะไม่รับซ้ำ) ค้างเกิน 10 นาทีจะคืนกลับ
+//                          เครื่องเดิมขอใหม่ได้ทันที (คำตอบจาก Google หายกลางทางได้ แอปจึงขอซ้ำด้วยรหัสเครื่องเดิม)
 //   สลิป 2NK/อ่านแล้ว/      ← อ่านเสร็จ (บันทึก/รอตรวจสอบ/ซ้ำ/ไม่ใช่สลิป) เก็บไว้เป็นหลักฐาน ลบได้ตามสะดวก
 //   สลิป 2NK/อ่านไม่ได้/    ← เปิดรูปไม่ได้ (เช่นไฟล์เสีย) ให้คนดูเอง
 
 const KEY = 'เปลี่ยนเป็นรหัสลับของคุณ';
 const FOLDER = 'สลิป 2NK';
 const BATCH = 8;              // รับไปอ่านครั้งละกี่รูป
-const STALE = 30 * 60 * 1000; // รับไปแล้วเงียบเกินนี้ = เครื่องนั้นหลุด คืนกลับให้เครื่องอื่นอ่าน
+const STALE = 10 * 60 * 1000; // รับไปแล้วเงียบเกินนี้ = เครื่องนั้นหลุด คืนกลับให้เครื่องอื่นอ่าน
 
 function doGet(e) {
   const q = (e && e.parameter) || {};
@@ -76,16 +77,21 @@ function handle(q) {
   }
   const lock = LockService.getScriptLock(); lock.waitLock(20000); // two phones opening the app together never get the same picture
   try {
-    const now = Date.now();
-    eachFile(busy, f => { const t = Number(String(f.getDescription() || '').replace('claim:', '')) || 0; if (now - t > STALE) { f.setDescription(''); f.moveTo(root); } });
+    const now = Date.now(), tag = String(q.claim || '').replace(/[^a-z0-9]/gi, '').slice(0, 20);
     const waiting = [];
+    // description = "claim:<เวลา>|<รหัสเครื่อง>" · รูปที่เครื่องเดียวกันรับไปแล้วแต่คำตอบหาย ส่งให้ใหม่ทันที
+    eachFile(busy, f => {
+      const d = String(f.getDescription() || '').replace('claim:', '').split('|'), t = Number(d[0]) || 0;
+      if (tag && d[1] === tag) waiting.push(f); else if (now - t > STALE) { f.setDescription(''); f.moveTo(root); }
+    });
     eachFile(root, f => { if (/^image\//.test(f.getMimeType())) waiting.push(f); });
     waiting.sort((a, b) => a.getDateCreated() - b.getDateCreated());
     // used/limit: พื้นที่ Google Drive ทั้งบัญชี (แอปเตือนเมื่อใกล้เต็ม) · limit 0 = ไม่จำกัด
     if (q.action === 'count') return { ok: true, waiting: waiting.length, used: DriveApp.getStorageUsed(), limit: DriveApp.getStorageLimit() };
     const take = waiting.slice(0, BATCH), files = take.map(f => {
       const blob = f.getBlob();
-      f.setDescription('claim:' + now); f.moveTo(busy);
+      const inBusy = waiting.indexOf(f) >= 0 && inFolder(f, busy);
+      f.setDescription('claim:' + now + (tag ? '|' + tag : '')); if (!inBusy) f.moveTo(busy);
       return { id: f.getId(), name: f.getName(), type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
     });
     return { ok: true, files, more: waiting.length - take.length };
