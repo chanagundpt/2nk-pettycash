@@ -1,5 +1,5 @@
 // Thin GitHub REST client used as the data store: JSON files and slip images live in a private repo.
-import { b64ToUtf8, utf8ToB64, bytesToB64, b64ToBytes } from './util.js?v=1208b';
+import { b64ToUtf8, utf8ToB64, bytesToB64, b64ToBytes } from './util.js?v=1208c';
 
 export class Conflict extends Error { }
 export class RateLimit extends Error { constructor(wait) { super('GitHub จำกัดความเร็วชั่วคราว'); this.wait = wait; } }

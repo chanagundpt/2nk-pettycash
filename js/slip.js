@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1208b';
-import { match } from './match.js?v=1208b';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208b';
+import { DB, view, revision } from './store.js?v=1208c';
+import { match } from './match.js?v=1208c';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1208c';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -215,7 +215,16 @@ export function parseSlipText(text) {
     const m = lines[i].match(key);
     if (m) out.memo = (m[2] || '').trim() || (lines[i + 1] && !/สแกน|ตรวจสอบ|scan|verify/i.test(lines[i + 1]) ? lines[i + 1] : '');
   }
+  out.memo = fixLookalikes(out.memo);
   return out;
+}
+
+// The OCR reads Thai and English together, so a short Thai word in a Thai memo sometimes comes out as English
+// letters that look alike: "น้ำ อฟ" -> "นำ an". Only fix whole words, and only when the memo has Thai in it.
+const LOOKALIKE = { an: 'อฟ', aw: 'อฟ', au: 'อฟ', oW: 'อฟ', 'aฟ': 'อฟ', 'อw': 'อฟ' };
+export function fixLookalikes(memo) {
+  if (!memo || !/[\u0e00-\u0e7f]/.test(memo)) return memo;
+  return memo.replace(/(^|\s)([A-Za-z\u0e00-\u0e7f]{2})(?=\s|$)/g, (all, sp, w) => sp + (LOOKALIKE[w] || LOOKALIKE[w.toLowerCase()] || w));
 }
 
 // Shrink + fingerprint only (no text reading): used when a slip is attached straight to a known entry.
