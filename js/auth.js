@@ -8,12 +8,12 @@ const K_AUTH = 'pc.auth', K_SESS = 'pc.session';
 export const normUser = u => String(u || '').trim().toLowerCase();
 
 export async function loadAuth() {
-  let remote = null;
-  try { const r = await fetch('./auth.json', { cache: 'no-store' }); if (r.ok) remote = await r.json(); } catch { }
+  let remote = null, failed = false; // failed: the list could not be read (network, server); a 404 simply means "not set up yet"
+  try { const r = await fetch('./auth.json', { cache: 'no-store' }); if (r.ok) remote = await r.json(); else failed = r.status !== 404; } catch { failed = true; }
   const local = ls.get(K_AUTH);
   const users = [...(remote?.users || [])];
   (local?.users || []).forEach(u => { if (!users.some(x => x.u === u.u)) users.push(u); });
-  return { v: 1, users };
+  return { v: 1, users, ...(failed ? { failed } : {}) };
 }
 
 export function getSession() {

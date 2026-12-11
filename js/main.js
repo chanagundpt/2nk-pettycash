@@ -188,7 +188,8 @@ async function boot() {
   if (!window.crypto?.subtle) { root.innerHTML = '<div class="gate"><div class="card">ต้องเปิดผ่าน https หรือ localhost เท่านั้น ระบบจึงจะเข้ารหัสรหัสผ่านได้</div></div>'; return; }
   S.authCfg = await loadAuth();
   const sess = getSession();
-  if (sess && S.authCfg.users.some(u => u.u === sess.u)) return start(sess);
+  if (sess && (S.authCfg.failed || S.authCfg.users.some(u => u.u === sess.u))) return start(sess); // user list unreachable: a session that is still valid carries on
+  if (S.authCfg.failed && !S.authCfg.users.length) { root.innerHTML = '<div class="gate"><div class="card form"><b>โหลดรายชื่อผู้ใช้ไม่สำเร็จ</b><div class="sub">ตรวจอินเทอร์เน็ตแล้วลองใหม่</div><button class="btn pri" onclick="location.reload()">ลองใหม่</button></div></div>'; return; }
   S.authCfg.users.length ? loginScreen() : setupScreen();
 }
 
@@ -727,6 +728,13 @@ async function importXlsx(file) {
     });
   } catch (e) { fail(e); }
 }
+// The user list could not be read when the app opened: read it now, and refuse to change it until that works
+// (publishing would replace auth.json with an incomplete list and lock the other users out).
+async function authReady() {
+  if (S.authCfg.failed) { const c = await loadAuth(); if (!c.failed) S.authCfg = c; }
+  if (S.authCfg.failed) toast('โหลดรายชื่อผู้ใช้ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่', 5000);
+  return !S.authCfg.failed;
+}
 async function publishAuth() {
   const res = await saveAuth(S.authCfg, connOf(S.session));
   S.authNote = S.session.mode === 'github' && !res.published ? 'บันทึก auth.json ลง repo ของโปรแกรมไม่สำเร็จ (' + res.reason + ')' : '';
@@ -818,8 +826,8 @@ const ACT = {
   'sync-now'() { pull().then(flush).then(() => toast(sync.state === 'idle' ? 'ซิงก์เรียบร้อย' : 'ซิงก์ไม่สำเร็จ: ' + sync.msg)); return false; },
   mode(el) { easeTheme(); applyMode(el.dataset.v); $$('[data-act=mode]').forEach(b => b.setAttribute('aria-pressed', b === el)); return false; }, // no redraw: the surfaces ease to the new colours
   logout() { logout(); location.reload(); return false; },
-  'user-new'() { userModal(); return false; }, 'pw-change'() { pwModal(); return false; },
-  'user-del'(el) { if (el.dataset.armed) { S.authCfg.users = S.authCfg.users.filter(u => u.u !== el.dataset.v); publishAuth().then(() => toast('ลบผู้ใช้แล้ว')); } else { el.dataset.armed = 1; el.textContent = 'ยืนยันลบ'; } return false; },
+  'user-new'() { authReady().then(ok => ok && (render(), userModal())); return false; }, 'pw-change'() { authReady().then(ok => ok && (render(), pwModal())); return false; },
+  'user-del'(el) { if (el.dataset.armed) { authReady().then(ok => { if (!ok) return; S.authCfg.users = S.authCfg.users.filter(u => u.u !== el.dataset.v); return publishAuth().then(() => toast('ลบผู้ใช้แล้ว')); }); } else { el.dataset.armed = 1; el.textContent = 'ยืนยันลบ'; } return false; },
   'auth-show'() { openModal(`<h2>ไฟล์ auth.json</h2><div class="sub">สร้างไฟล์ชื่อ auth.json ไว้ที่โฟลเดอร์หลักของ repo โปรแกรม แล้ววางเนื้อหานี้ลงไป (ข้อมูลเชื่อมต่อถูกเข้ารหัสด้วยรหัสผ่านของแต่ละคนแล้ว)</div><textarea class="field" style="min-height:220px;font-family:monospace;font-size:12px" readonly>${esc(JSON.stringify(S.authCfg, null, 1))}</textarea><div class="row" style="justify-content:flex-end"><button class="btn" data-m="retry">ลองเผยแพร่อีกครั้ง</button><button class="btn pri" data-m="close">ปิด</button></div>`, { acts: { retry() { closeModal(); publishAuth().then(r => toast(r.published ? 'เผยแพร่แล้ว' : 'ยังไม่สำเร็จ: ' + r.reason, 5000)); } } }, true); return false; },
 };
 async function busyBtn(el, fn) { const html = el.innerHTML; el.disabled = true; el.textContent = 'กำลังสร้างไฟล์…'; try { await fn(); } catch (e) { fail(e); } el.disabled = false; el.innerHTML = html; }
