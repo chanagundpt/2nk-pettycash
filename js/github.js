@@ -49,7 +49,7 @@ export class GH {
   }
   async put(owner, repo, path, b64, sha, message) {
     const r = await this.req('PUT', `/repos/${owner}/${repo}/contents/${encodeURI(path)}`, { message, content: b64, ...(sha ? { sha } : {}) });
-    if (r.status === 409 || r.status === 422) throw new Conflict('ไฟล์ถูกแก้จากเครื่องอื่น');
+    if (r.status === 409 || r.status === 422) { const c = new Conflict('ไฟล์ถูกแก้จากเครื่องอื่น'); c.status = r.status; throw c; }
     if (r.status === 429 || (r.status === 403 && (r.headers.get('retry-after') || r.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(await r.clone().text())))) {
       const reset = +r.headers.get('x-ratelimit-reset') || 0, ra = +r.headers.get('retry-after') || 0;
       throw new RateLimit(Math.min(3600, Math.max(60, ra, reset ? reset - Date.now() / 1000 : 0)));

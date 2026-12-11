@@ -17,6 +17,7 @@ export const sync = { state: 'local', at: 0, msg: '', pending: 0, up: 0, upTotal
 export const perm = { readOnly: false };
 
 let conn = null, gh = null, shas = {}, dirty = new Map(), pendingSlips = [], rev = 0, cache = null;
+let loaded = false; // the connected repo's data has been read in full at least once on this device; until then nothing may be saved over it
 const subs = new Set();
 export const onChange = fn => subs.add(fn);
 const emit = () => subs.forEach(fn => fn());
@@ -31,6 +32,7 @@ export async function initStore(connection) {
     DB.settings = { ...DEFAULT_SETTINGS, ...st.DB.settings }; DB.cats = st.DB.cats || []; DB.tx = st.DB.tx || []; DB.learned = st.DB.learned || {};
     shas = st.shas || {}; dirty = new Map(st.dirty || []); pendingSlips = st.pendingSlips || [];
   }
+  loaded = !gh || (st ? st.ok ?? !!shas[META] : false); // caches written before this flag existed count as read when they hold the settings file
   bump(false);
   sync.state = gh ? 'idle' : 'local';
   if (gh) { await pull(); flushSoon(); }
@@ -38,11 +40,12 @@ export async function initStore(connection) {
 }
 let started = false;
 let bc = null; const tellTabs = () => { try { bc?.postMessage(1); } catch { } };
-const saveCache = debounce(() => idbSet('kv', 'state', { DB, shas, dirty: [...dirty], pendingSlips }).then(() => { if (!gh && localDirty) { localDirty = false; tellTabs(); } }).catch(() => { }), 300);
+const saveCache = debounce(() => idbSet('kv', 'state', { DB, shas, dirty: [...dirty], pendingSlips, ok: loaded }).then(() => { if (!gh && localDirty) { localDirty = false; tellTabs(); } }).catch(() => { }), 300);
 let localDirty = false;
 function bump(save = true) { rev++; cache = null; if (save) saveCache(); emit(); }
 export const isEmpty = () => !DB.tx.length && !DB.cats.length;
 export const isRemote = () => !!gh;
+export const isLoaded = () => loaded;
 // Size of the data repo in bytes (GitHub updates this figure every so often, close enough for a warning).
 export async function repoBytes() { if (!gh) return null; const r = await gh.repo(conn.owner, conn.repo); return (r.size || 0) * 1024; }
 
@@ -112,9 +115,10 @@ export function pull() {
         if (!got) continue;
         changed = mergeIn(path, JSON.parse(got.text)) || changed; shas[path] = got.sha;
       }
+      loaded = true;
       if (changed) { bump(); if (started) remoteSubs.forEach(fn => fn()); } else saveCache();
       setSync(dirty.size || pendingSlips.length ? 'saving' : 'idle');
-    } catch (e) { setSync(navigator.onLine === false ? 'offline' : 'error', e.message); }
+    } catch (e) { listTag.etag = ''; setSync(navigator.onLine === false ? 'offline' : 'error', e.message); } // forget the list tag: a file that failed to load must be asked for again, not skipped as "nothing new"
   });
 }
 export function flush() {
@@ -145,7 +149,10 @@ export function flush() {
         const s = pendingSlips[0], blob = await idbGet('slips', s.id);
         if (blob) {
           try { await gh.putBytes(conn.owner, conn.repo, s.path, await blob.arrayBuffer(), null, 'slip ' + s.id); }
-          catch (e) { if (!(e instanceof Conflict)) throw e; } // already uploaded
+          catch (e) {
+            if (!(e instanceof Conflict)) throw e;
+            if (e.status === 409) { await new Promise(r => setTimeout(r, 700)); continue; } // another device was saving at the same moment: the picture did NOT arrive, send it again
+          } // 422: already uploaded
           idbDel('slips', s.id).catch(() => { }); // uploaded: free this device's storage, it is fetched again on demand
         }
         pendingSlips.shift(); saveCache(); sync.up = pendingSlips.length; emit();
@@ -186,7 +193,7 @@ let nLocal = 0; export const localChanges = () => nLocal; // edits made on this 
 function changed(paths) { paths.forEach(mark); localDirty = true; nLocal++; bump(); if (gh) { setSync('saving'); flushSoon(); } }
 
 // ---------- mutations ----------
-const guard = () => { if (perm.readOnly) throw new Error('บัญชีนี้ดูได้อย่างเดียว'); };
+const guard = () => { if (perm.readOnly) throw new Error('บัญชีนี้ดูได้อย่างเดียว'); if (gh && !loaded) throw new Error('ยังโหลดข้อมูลจาก GitHub ไม่สำเร็จ จึงยังบันทึกไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); };
 const yearOf = t => t.d.slice(0, 4);
 export function nextOrder(date) { let m = 0; for (const t of DB.tx) if (t.d === date && !t.x && t.o > m) m = t.o; return m + 1; }
 
@@ -225,7 +232,7 @@ export function putCat(cat) {
   changed([META]); return i >= 0 ? DB.cats[i] : DB.cats[DB.cats.length - 1];
 }
 export function setSettings(patch) { guard(); DB.settings = { ...DB.settings, ...patch, u: Date.now() }; changed([META]); }
-export function learn(memo, catId) { const k = nz(memo); if (k.length < 2 || perm.readOnly) return; DB.learned[k] = { c: catId, u: Date.now() }; changed([META]); }
+export function learn(memo, catId) { const k = nz(memo); if (k.length < 2 || perm.readOnly || (gh && !loaded)) return; DB.learned[k] = { c: catId, u: Date.now() }; changed([META]); }
 export function importBackup(obj) {
   guard(); const paths = new Set([META]);
   mergeIn(META, obj); mergeRecs(DB.tx, obj.tx);

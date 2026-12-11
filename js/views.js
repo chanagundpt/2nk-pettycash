@@ -1,5 +1,5 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1208e';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, isLoaded, pool } from './store.js?v=1208e';
 import { match, level } from './match.js?v=1208e';
 import { isClosed, beforeImport } from './slip.js?v=1208e';
 import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1208e';
@@ -46,6 +46,8 @@ export const confCell = r => {
 
 // ---------- home ----------
 function onboarding() {
+  // the data could not be read yet: say so, instead of offering to start from nothing over the real books
+  if (!isLoaded()) return `<div class="card"><h2>ยังโหลดข้อมูลไม่สำเร็จ</h2><p class="sub">${sync.state === 'error' || sync.state === 'offline' ? 'เชื่อมต่อ GitHub ไม่ได้' + (sync.msg ? ' (' + esc(sync.msg) + ')' : '') + ' ตรวจอินเทอร์เน็ต ระบบจะลองใหม่เองทุก 15 วินาที' : 'กำลังโหลดข้อมูล…'}</p><div class="row"><button class="btn pri" data-act="sync-now">${ic('cycle')}ลองโหลดอีกครั้ง</button></div></div>`;
   return `<div class="card"><h2>เริ่มต้นใช้งาน</h2><p class="sub">ยังไม่มีข้อมูลในระบบ เลือกวิธีเริ่มต้นได้ 2 แบบ</p>
   <div class="row"><button class="btn pri" data-act="import-xlsx" data-w>${ic('up')}นำเข้าไฟล์ Excel ย้อนหลัง</button><button class="btn" data-go="set" data-w>เริ่มใหม่ ตั้งยอดยกมาเอง</button></div>
   <p class="sub">ไฟล์ Excel ต้องมีแท็บชื่อแบบ “Nov_26(เงินออฟฟิส)” ระบบจะอ่านเฉพาะแท็บเหล่านี้ และใช้แท็บ List เป็นรายชื่อหมวด</p></div>`;
