@@ -95,3 +95,5 @@
 | `vendor/` | ไลบรารี: ExcelJS, Tesseract (อ่านตัวอักษรไทย/อังกฤษ), jsQR, html2canvas, jsPDF |
 
 ทดลองในเครื่อง: `python3 -m http.server 8765` แล้วเปิด `http://localhost:8765`
+
+ทดสอบการซิงก์ (ไม่ใช้ข้อมูลจริง ไม่ต่อเน็ต): `node --test --test-force-exit tests/*.mjs`
