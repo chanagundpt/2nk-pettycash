@@ -14,8 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=1208e">
-<link rel="stylesheet" href="css/anim.css?v=1208e">
+<link rel="stylesheet" href="css/app.css?v=1211a">
+<link rel="stylesheet" href="css/anim.css?v=1211a">
 </head>
 <body>
 <div id="root"><div class="gate"><div class="sub">กำลังโหลด…</div></div></div>
@@ -25,6 +25,124 @@
 <input type="file" id="pick-one" accept="image/*" hidden>
 <input type="file" id="pick-xlsx" accept=".xlsx" hidden>
 <input type="file" id="pick-json" accept=".json,application/json" hidden>
-<script type="module" src="js/main.js?v=1208e"></script>
+<script type="module" src="js/main.js?v=1211a"></script>
+<script>window.UPDPOP_MANUAL = true;
+/* updpop — มีเวอร์ชันใหม่บนเซิร์ฟเวอร์ → เด้งหน้าต่างแจ้ง กด "อัปเดตเลย" แล้วโหลดหน้าใหม่ทันที
+   เทียบไฟล์หน้านี้ (และ .js/.css ของแอปเอง) ที่เบราว์เซอร์เปิดอยู่ กับไฟล์ล่าสุดบนเซิร์ฟเวอร์
+   ตรวจทุก 3 นาทีขณะเปิดแอป และทุกครั้งที่กลับมาที่แอป · ไม่ต้องแก้เลขเวอร์ชันเอง */
+(function () {
+  if (window.__updpop) return;
+  window.__updpop = 1;
+  // ตรวจเองอัตโนมัติ เว้นแต่: เปิดเป็นไฟล์ / อยู่ใน Apps Script หรือกรอบ artifact / แอปตรวจเวอร์ชันเอง (UPDPOP_MANUAL แล้วเรียก updpopShow)
+  var auto = /^https?:$/.test(location.protocol) && !window.UPDPOP_MANUAL && !/googleusercontent\.com$|script\.google\.com$/.test(location.hostname);
+  try { if (window.top !== window) auto = false; } catch (e) { auto = false; }
+  var EVERY = 3 * 60000, LATER = 30 * 60000;
+  var base = null, open = false, later = {}, lastTouch = 0, lastType = 0, timer = 0;
+
+  function hash(s) { var a = 5381, b = 52711, i = s.length, c; while (i) { c = s.charCodeAt(--i); a = (a * 33) ^ c; b = (b * 33) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36); }
+  function files() {
+    var out = [location.href.split('#')[0]];
+    [].forEach.call(document.querySelectorAll('script[src],link[rel~="stylesheet"][href]'), function (el) {
+      try { var u = new URL(el.src || el.href, location.href); if (u.origin === location.origin && !/\/(vendor|fonts|node_modules)\//.test(u.pathname)) out.push(u.href.split('#')[0]); } catch (e) {}
+    });
+    return out;
+  }
+  function grab(u, fresh) {
+    var url = u;
+    if (fresh) { var x = new URL(u); x.searchParams.set('_upd', Date.now()); url = x.href; }
+    return fetch(url, { cache: fresh ? 'no-store' : 'force-cache', credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); });
+  }
+  function stamp(fresh) { var f = files(); return Promise.all(f.map(function (u, i) { return i ? grab(u, fresh).catch(function () { return ''; }) : grab(u, fresh); })).then(function (t) { return hash(t.join('\u0001')); }); }
+
+  function busy() {
+    // เพิ่งแตะจอ หรือกำลังพิมพ์ในช่อง (พิมพ์ภายใน 10 วินาที) → รอก่อน · แค่เคอร์เซอร์อยู่ในช่องเฉยๆ (เช่นหน้าเข้าระบบ) ไม่นับ
+    var a = document.activeElement, field = !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
+    return Date.now() - lastTouch < 1500 || (field && Date.now() - lastType < 10000);
+  }
+  function check() {
+    if (document.hidden || open || !base || !navigator.onLine) return;
+    stamp(true).then(function (now) {
+      if (now === base || (later[now] && Date.now() < later[now])) return;
+      if (busy()) { clearTimeout(timer); timer = setTimeout(check, 20000); return; }
+      show(now);
+    }).catch(function () {});
+  }
+
+  function css() {
+    if (document.getElementById('updpop-css')) return;
+    var s = document.createElement('style'); s.id = 'updpop-css';
+    s.textContent =
+      '.updpop{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(12,11,16,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font-family:inherit}' +
+      '.updpop .ub{box-sizing:border-box;width:min(360px,100%);border-radius:22px;padding:22px 20px 18px;text-align:center;background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.84));color:#17161d;border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 24px 60px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4)}' +
+      '.updpop.dk .ub{background:linear-gradient(180deg,rgba(40,38,50,.92),rgba(24,23,31,.88));color:#f4f3f8;border-color:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 24px 60px rgba(0,0,0,.55)}' +
+      '.updpop .ui{width:48px;height:48px;margin:0 auto 12px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--upd-acc);color:var(--upd-on)}' +
+      '.updpop .ui svg{width:24px;height:24px;display:block}' +
+      '.updpop h3{margin:0 0 6px;font-size:18px;font-weight:700;line-height:1.3}' +
+      '.updpop p{margin:0 0 18px;font-size:14px;line-height:1.55;opacity:.72;text-wrap:balance}.updpop p small{display:block;margin-top:2px;font-size:12px;opacity:.85}' +
+      '.updpop .ubt{display:flex;gap:10px}' +
+      '.updpop button{flex:1;box-sizing:border-box;height:44px;margin:0;padding:0 14px;border-radius:999px;border:0;font:inherit;font-size:15px;font-weight:600;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+      '.updpop .ul{background:rgba(127,127,127,.16);color:inherit}' +
+      '.updpop .un{background:var(--upd-acc);color:var(--upd-on)}' +
+      '.updpop button:focus-visible{outline:2px solid var(--upd-acc);outline-offset:2px}' +
+      '@media (min-width:861px){.updpop button{height:42px}}' +
+      '@media (prefers-reduced-motion:no-preference){.updpop{animation:updF .35s ease both}.updpop .ub{animation:updU .55s cubic-bezier(.22,1,.36,1) both}.updpop.out{animation:updO .25s ease both}.updpop.out .ub{animation:none}}' +
+      '@keyframes updF{from{opacity:0}}@keyframes updU{from{opacity:0;transform:translateY(16px)}}@keyframes updO{to{opacity:0}}';
+    document.head.appendChild(s);
+  }
+  function rgb(c) { var m = String(c).match(/[\d.]+/g); return m && m.length >= 3 && !(m.length > 3 && +m[3] === 0) ? m.slice(0, 3).map(Number) : null; }
+  function lum(v) { return (0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]) / 255; }
+  function rel(v) { var c = v.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  function looks() {
+    var root = getComputedStyle(document.documentElement), acc = '';
+    ['--upd-accent', '--acc', '--accent', '--pri', '--brand', '--primary', '--green'].some(function (k) { acc = root.getPropertyValue(k).trim(); return !!acc; });
+    acc = acc || '#05dd8b';
+    var probe = document.createElement('i'); probe.style.color = acc; document.body.appendChild(probe);
+    var a = rgb(getComputedStyle(probe).color); probe.remove();
+    var bg = rgb(getComputedStyle(document.body).backgroundColor) || rgb(root.backgroundColor);
+    var dark = bg ? lum(bg) < 0.45 : matchMedia('(prefers-color-scheme: dark)').matches;
+    return { acc: acc, on: a && (rel(a) + 0.05) / 0.0573 > 1.05 / (rel(a) + 0.05) ? '#15141a' : '#fff', dark: dark };
+  }
+  function show(ver, go, note) {
+    open = true; css();
+    var L = looks(), w = document.createElement('div');
+    w.className = 'updpop' + (L.dark ? ' dk' : '');
+    w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'updpopT');
+    w.style.setProperty('--upd-acc', L.acc); w.style.setProperty('--upd-on', L.on);
+    w.innerHTML = '<div class="ub"><div class="ui"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/><\/svg><\/div>' +
+      '<h3 id="updpopT">มีเวอร์ชันใหม่<\/h3><p>ระบบมีการปรับปรุง กดอัปเดตเพื่อใช้เวอร์ชันล่าสุด' + (note ? '<small><\/small>' : '') + '<\/p>' +
+      '<div class="ubt"><button type="button" class="ul">ภายหลัง<\/button><button type="button" class="un">อัปเดตเลย<\/button><\/div><\/div>';
+    document.body.appendChild(w);
+    if (note) w.querySelector('small').textContent = note;
+    var now = w.querySelector('.un'), lat = w.querySelector('.ul');
+    function close() { document.removeEventListener('keydown', key, true); w.classList.add('out'); setTimeout(function () { w.remove(); open = false; }, 260); }
+    function key(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); lat.click(); } else if (e.key === 'Enter' && !now.disabled && document.activeElement !== lat) { e.stopPropagation(); e.preventDefault(); now.click(); } }
+    document.addEventListener('keydown', key, true);
+    lat.onclick = function () { later[ver] = Date.now() + LATER; close(); };
+    now.onclick = function () {
+      now.disabled = lat.disabled = true; now.textContent = 'กำลังอัปเดต…';
+      if (go) { go(); return; }
+      Promise.all(files().map(function (u) { return fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function () {}); }))
+        .then(function () { location.reload(); }, function () { location.reload(); });
+      setTimeout(function () { location.reload(); }, 4000);
+    };
+  }
+
+  // ให้แอปที่ตรวจเวอร์ชันเองเรียกหน้าต่างเดียวกัน: updpopShow(เลขเวอร์ชัน, ฟังก์ชันอัปเดต, ข้อความเล็ก)
+  window.updpopShow = function ask(ver, go, note) {
+    if (open || (later[ver] && Date.now() < later[ver])) return;
+    if (busy()) { clearTimeout(timer); timer = setTimeout(function () { ask(ver, go, note); }, 20000); return; }
+    show(ver, go, note);
+  };
+  document.addEventListener('pointerdown', function () { lastTouch = Date.now(); }, true);
+  ['keydown', 'input'].forEach(function (t) { document.addEventListener(t, function () { lastType = Date.now(); }, true); });
+  if (!auto) return;
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(check, 800); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) setTimeout(check, 800); });
+  function start() { stamp(false).then(function (s) { base = s; setTimeout(check, 4000); }).catch(function () {}); setInterval(check, EVERY); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+  window.__updpopCheck = check; // ใช้ตอนทดสอบ
+})();
+</script>
 </body>
 </html>

@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1208e';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1208e';
-import { GH } from './github.js?v=1208e';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1208e';
-import { match } from './match.js?v=1208e';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1208e';
-import { parseWorkbook, applyImport } from './importer.js?v=1208e';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1208e';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1208e';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1211a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1211a';
+import { GH } from './github.js?v=1211a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1211a';
+import { match } from './match.js?v=1211a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1211a';
+import { parseWorkbook, applyImport } from './importer.js?v=1211a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1211a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1211a';
 
-import * as storeMod from './store.js?v=1208e';
-import * as viewsMod from './views.js?v=1208e';
-import * as slipMod from './slip.js?v=1208e';
+import * as storeMod from './store.js?v=1211a';
+import * as viewsMod from './views.js?v=1211a';
+import * as slipMod from './slip.js?v=1211a';
 
-import { idbGet, idbSet } from './idb.js?v=1208e';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1208e';
-import * as animMod from './anim.js?v=1208e';
+import { idbGet, idbSet } from './idb.js?v=1211a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1211a';
+import * as animMod from './anim.js?v=1211a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -906,13 +906,12 @@ document.addEventListener('pointermove', e => {
   tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, e.clientX + 12)) + 'px'; tip.style.top = Math.max(8, e.clientY - h - 10) + 'px';
 });
 void confCell; void be; void MF; void round2; void isRemote;
-// A newer build on the server? Offer one tap to switch; the new address bypasses every cached file.
+// A newer build on the server? Pop up the shared update window (updpop in index.html); the new address bypasses every cached file.
 async function checkBuild() {
   try {
     const r = await fetch('./version.json?' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const v = (await r.json()).build;
-    if (v && v !== BUILD && BUILD !== 'dev' && !$('#newver')) {
-      const el = document.createElement('button'); el.id = 'newver'; el.className = 'newver'; el.textContent = 'มีเวอร์ชันใหม่ แตะเพื่ออัปเดต';
-      el.onclick = () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v)); }; document.body.appendChild(el);
+    if (v && v !== BUILD && BUILD !== 'dev' && window.updpopShow) {
+      window.updpopShow(v, () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash); }, 'เวอร์ชัน ' + v);
     }
   } catch { }
 }

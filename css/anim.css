@@ -36,7 +36,7 @@
 
   /* 6. toast and the update notice: slide up 24px and sharpen */
   @keyframes mo-toast{from{opacity:0;transform:translate3d(-50%,16px,0) scale(.98)}to{opacity:1;transform:translate3d(-50%,0,0)}}
-  .toast,.newver{animation:mo-toast .55s cubic-bezier(.22,1,.36,1) both}
+  .toast{animation:mo-toast .55s cubic-bezier(.22,1,.36,1) both}
 
   /* 9. pop-ups: the dim backdrop fades in and the box rises gently; the slip viewer fades */
   @keyframes mo-fade{from{opacity:0}to{opacity:1}}

@@ -176,7 +176,6 @@ textarea.field{resize:vertical;min-height:70px}
 .form .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form .two.three{grid-template-columns:1.1fr 1fr 1fr}
 .err{color:var(--bad);font-size:13px}
-.newver{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:96;background:var(--pri);color:var(--pri-ink);border:0;border-radius:99px;padding:9px 18px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .upbar{position:fixed;right:20px;bottom:20px;z-index:58;width:min(340px,calc(100% - 32px));background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px}
 .upbar b{display:block}.upbar .prog{height:8px}
 .updone{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:97;width:min(380px,calc(100% - 32px));background:var(--surface);border:1px solid var(--pri);border-radius:var(--r);box-shadow:0 14px 44px rgba(0,0,0,.28);padding:18px;display:flex;gap:12px;align-items:center}
