@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1212a';
-import { match } from './match.js?v=1212a';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1212a';
+import { DB, view, revision } from './store.js?v=1212b';
+import { match } from './match.js?v=1212b';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1212b';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -167,7 +167,9 @@ export function parseSlipText(text) {
   // amount
   const cand = [];
   lines.forEach((l, i) => {
-    const s = l.replace(/(\d)\s*[.,]{1,2}\s*(\d{3})(?=\s*[.,]\s*\d{2}(?!\d))/g, '$1,$2') // the thousands comma is often read as a dot, or doubled: 1.270.00, 4,.500.00
+    const amtLine = /จำนวน|amount|ยอด/i.test((lines[i - 1] || '') + ' ' + l) || /บาท|thb|baht/i.test(l);
+    const s = (amtLine ? l.replace(/(^|[^\d.,])(\d{1,3})\s+(\d{3})(?=\s*[.,]\s*\d{2}(?!\d))/g, '$1$2,$3') : l) // the thousands comma is sometimes not read at all: "4 500.00 บาท"
+      .replace(/(\d)\s*[.,]{1,2}\s*(\d{3})(?=\s*[.,]\s*\d{2}(?!\d))/g, '$1,$2') // the thousands comma is often read as a dot, or doubled: 1.270.00, 4,.500.00
       .replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s*\.\s*(\d{2})(?!\d)/g, '$1.$2');
     for (const m of s.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)/g)) {
       const v = parseFloat(m[0].replace(/,/g, '')); if (!(v > 0)) continue;
