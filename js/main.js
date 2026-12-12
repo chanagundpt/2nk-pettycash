@@ -1,21 +1,21 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1211a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1211a';
-import { GH } from './github.js?v=1211a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1211a';
-import { match } from './match.js?v=1211a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1211a';
-import { parseWorkbook, applyImport } from './importer.js?v=1211a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1211a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1211a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1212a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1212a';
+import { GH } from './github.js?v=1212a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1212a';
+import { match } from './match.js?v=1212a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1212a';
+import { parseWorkbook, applyImport } from './importer.js?v=1212a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1212a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1212a';
 
-import * as storeMod from './store.js?v=1211a';
-import * as viewsMod from './views.js?v=1211a';
-import * as slipMod from './slip.js?v=1211a';
+import * as storeMod from './store.js?v=1212a';
+import * as viewsMod from './views.js?v=1212a';
+import * as slipMod from './slip.js?v=1212a';
 
-import { idbGet, idbSet } from './idb.js?v=1211a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1211a';
-import * as animMod from './anim.js?v=1211a';
+import { idbGet, idbSet } from './idb.js?v=1212a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1212a';
+import * as animMod from './anim.js?v=1212a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 

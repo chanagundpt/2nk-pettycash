@@ -1,6 +1,6 @@
 // Petty cash voucher: one per cycle. Builds A4 pages for screen/print, and exports PDF + Excel.
-import { DB, view, catName } from './store.js?v=1211a';
-import { esc, f2, dN, be, bahtText, round2, loadScript, download, $ } from './util.js?v=1211a';
+import { DB, view, catName } from './store.js?v=1212a';
+import { esc, f2, dN, be, bahtText, round2, loadScript, download, $ } from './util.js?v=1212a';
 
 export const voucherNo = c => 'PC-' + be(+c.start.slice(0, 4)) + '-' + String(c.yno || c.no).padStart(3, '0');
 

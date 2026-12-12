@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1211a';
-import { match } from './match.js?v=1211a';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1211a';
+import { DB, view, revision } from './store.js?v=1212a';
+import { match } from './match.js?v=1212a';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1212a';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -212,12 +212,15 @@ export function parseSlipText(text) {
     if (!name && toks.length) for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 4) && !name; k++) { const c = clean(k); if (c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|\d{3}/.test(c)) name = c; }
     out.bulk = { n: (bl >= 0 && +(lines[bl].match(/(\d+)\s*ราย/) || [])[1]) || Math.max(0, out.accts.length - 1), name };
   }
-  // A bill payment has no memo; the biller's name (the line under the paying account, e.g. "FDA") says what it was for.
-  if (toks.length && /จ่าย\s*บิล|ชำระ\s*(บิล|ค่า|เงิน)|bill\s*payment/i.test(lines.slice(0, 4).join(' '))) {
-    for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 3) && !out.payee; k++) {
-      const c = (rawLines[k] || '').trim().split(/\s{3,}/).map(x => x.replace(/^[^A-Za-zก-๙]+/, '').replace(/^[ก-๙]\s+(?=[A-Za-z])/, '').trim()).find(x => /[A-Za-zก-๙]{3,}/.test(x)) || '';
-      if (c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|รายการ|\d{4}/.test(c)) out.payee = c;
-    }
+  // A bill payment has no memo; the biller's name (e.g. "FDA") says what it was for. It is the line under the paying
+  // account, and the line just above the bill's reference number (a long run of digits). The second way still works
+  // when the account line was misread. An icon in front of the name is often read as a stray mark ("๐9  FDA").
+  if (/จ่าย\s*บิล|ชำระ\s*(บิล|ค่า|เงิน)|bill\s*payment/i.test(lines.slice(0, 4).join(' '))) {
+    const tidy = raw => (raw || '').trim().split(/\s{3,}/).map(x => x.replace(/^[^A-Za-zก-๙]+/, '').replace(/^(?:(?:[^A-Za-zก-ฮ\s]+|[A-Za-zก-๙])\s+)+(?=\S)/, '').trim()).find(x => /[A-Za-zก-๙]{3,}/.test(x)) || '';
+    const okName = c => c && !BANK.test(c) && !/จำนวน|ธรรมเนียม|บาท|รายการ|สำเร็จ|\d{4}/.test(c) && !/^(นาย|นางสาว|นาง|น\.ส\.)/.test(c);
+    if (toks.length) for (let k = toks[0].i + 1; k < Math.min(lines.length, toks[0].i + 3) && !out.payee; k++) { const c = tidy(rawLines[k]); if (okName(c)) out.payee = c; }
+    const refLine = lines.findIndex((l, i) => i >= 2 && /^\D{0,3}\d{12,}/.test(l));
+    for (let k = refLine - 1; refLine > 0 && k >= Math.max(2, refLine - 2) && !out.payee; k--) { const c = tidy(rawLines[k]); if (okName(c)) out.payee = c; }
   }
   // memo
   const key = /(บันทึก\s*ช[่้๋]?วย\s*จ[ำา]|ช[่้๋]?วย\s*จ[ำา]|บันทึก|หมายเหตุ|memo|note|ข้อความ)\s*[:：.\-]*\s*(.*)$/i; // the tone mark of ช่วย is often lost
