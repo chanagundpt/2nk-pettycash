@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214c';
-import { invoiceCands } from './invoice.js?v=1214c';
-import { match, level } from './match.js?v=1214c';
-import { isClosed, beforeImport } from './slip.js?v=1214c';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214c';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214c';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214d';
+import { invoiceCands } from './invoice.js?v=1214d';
+import { match, level } from './match.js?v=1214d';
+import { isClosed, beforeImport } from './slip.js?v=1214d';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214d';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214d';
 
 const now = today();
 export const S = {
@@ -109,16 +109,19 @@ const slipSizer = () => `<span class="btn sm sz" aria-hidden="true">${ic('slip')
 // Tax invoices sit in a third column, right of the slip buttons. The column exists only once any entry has one.
 let invRev = -1, invAny = false;
 const anyInv = () => { if (invRev !== revision()) { invRev = revision(); invAny = view().list.some(t => (t.v || []).length); } return invAny; };
-const slipBtn = t => { const any = anyInv(), nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
+const slipBtn = (t, inv = true) => { const any = inv && anyInv(), nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
   ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
-  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ใบกำกับ 8</span>` : ''}</span>`; };
+  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${inv && nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ใบกำกับ 8</span>` : ''}</span>`; };
+// The table has its own "ใบกำกับภาษี" column: the invoice button, or a quiet + to attach one to an expense.
+const invBtn = t => { const nv = (t.v || []).filter(x => !x.g).length; return nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}">${ic('doc')}ดูใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>`
+  : t.t === 'o' ? `<button class="btn sm ghost add" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี" data-tip="แนบใบกำกับภาษี (รูปหรือ PDF)">${ic('plus')}</button>` : ''; };
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 function txTable(rows, showSrc) {
   let last = ''; const tag = t => showSrc ? `<div class="note"><span class="chip ${t.src === 'excel' ? 'mute' : ''}">${SRC[t.src] || t.src}</span>${addedAt(t)}</div>` : '';
-  return `<div class="scroll"><table class="tbl resp"><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th class="r">สลิป</th></tr></thead><tbody>
+  return `<div class="scroll"><table class="tbl resp"><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th>สลิป</th><th>ใบกำกับภาษี</th></tr></thead><tbody>
   ${rows.map(t => `<tr class="click" data-act="edit" data-v="${t.id}"><td class="num" style="white-space:nowrap">${dS(t.d)}${t._tm ? `<div class="note">${t._tm} น.</div>` : ''}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
-    <td class="note">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td class="r">${slipBtn(t)}</td></tr>`).join('')}</tbody></table></div>
+    <td class="note">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td>${slipBtn(t, false)}</td><td style="white-space:nowrap">${invBtn(t)}</td></tr>`).join('')}</tbody></table></div>
   <div class="list">${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li" data-act="edit" data-v="${t.id}"><div><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">${t._tm ? t._tm + ' น. · ' : ''}เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
 }
 function vTx() {

@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214c';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214c';
-import { GH } from './github.js?v=1214c';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214c';
-import { match } from './match.js?v=1214c';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214c';
-import { parseWorkbook, applyImport } from './importer.js?v=1214c';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214c';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214c';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214c';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214d';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214d';
+import { GH } from './github.js?v=1214d';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214d';
+import { match } from './match.js?v=1214d';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214d';
+import { parseWorkbook, applyImport } from './importer.js?v=1214d';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214d';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214d';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214d';
 
-import * as storeMod from './store.js?v=1214c';
-import * as viewsMod from './views.js?v=1214c';
-import * as slipMod from './slip.js?v=1214c';
+import * as storeMod from './store.js?v=1214d';
+import * as viewsMod from './views.js?v=1214d';
+import * as slipMod from './slip.js?v=1214d';
 
-import { idbGet, idbSet } from './idb.js?v=1214c';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214c';
-import * as animMod from './anim.js?v=1214c';
+import { idbGet, idbSet } from './idb.js?v=1214d';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214d';
+import * as animMod from './anim.js?v=1214d';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -384,15 +384,18 @@ function handleInvoiceFiles(files) {
 // Read every file (a few at a time). Then: not a tax invoice -> left out; sure and one entry -> attached;
 // no entry with that amount -> kept for review; several possible entries or a doubtful reading -> asked one by one.
 async function readInvoices(files) {
-  const got = [], queue = [...files]; let done = 0;
+  const got = [], queue = [...files], log = []; let done = 0;
+  const at = t => `${dL(t.d)} · ${esc(catName(t.c))} · ${f2(t.a)}`, who = inv => [inv.seller, inv.no ? 'เลขที่ ' + inv.no : '', inv.total > 0 ? 'ยอด ' + f2(inv.total) : ''].filter(Boolean).map(esc).join(' · ');
   const tick = () => toast(`กำลังอ่านใบกำกับภาษี ${done} จาก ${files.length}…`, 120000); tick();
   await Promise.all(Array.from({ length: Math.min(readerCount(), files.length) }, async () => {
-    while (queue.length) { const f = queue.shift(); try { got.push(await readInvoice(f)); } catch (e) { console.error(e); toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + (e.message || e), 5000); } done++; tick(); }
+    while (queue.length) { const f = queue.shift(); try { got.push(await readInvoice(f)); } catch (e) { console.error(e); log.push({ name: f.name, k: 'bad', msg: 'อ่านไฟล์ไม่สำเร็จ: ' + esc(e.message || e), f }); } done++; tick(); }
   }));
   const n = { auto: 0, dup: 0, held: 0, saved: 0 }, dropped = [], asks = [];
   const settle = async (inv, d) => {
-    if (d.kind === 'dup') n.dup++; else if (d.kind === 'drop') dropped.push(inv.name);
-    else if (d.kind === 'auto') { await invAttach(d.t, inv); n.auto++; } else if (d.kind === 'hold') { await invHold(inv, d.why); n.held++; } else return false;
+    if (d.kind === 'dup') { n.dup++; log.push({ name: inv.name, k: 'dup', msg: 'เคยแนบแล้วกับ ' + (d.t.x ? 'ใบกำกับรอตรวจสอบ' : at(d.t)) }); }
+    else if (d.kind === 'drop') { dropped.push(inv.name); log.push({ name: inv.name, k: 'drop', msg: 'ไม่ใช่ใบกำกับภาษี (ไม่พบหัวเอกสาร “ใบกำกับภาษี”)', inv }); }
+    else if (d.kind === 'auto') { await invAttach(d.t, inv); n.auto++; log.push({ name: inv.name, k: 'ok', msg: 'แนบกับ ' + at(d.t) + ' · ' + who(inv) }); }
+    else if (d.kind === 'hold') { await invHold(inv, d.why); n.held++; log.push({ name: inv.name, k: 'held', msg: esc(d.why) + ' · ' + who(inv) }); } else return false;
     return true;
   };
   for (const inv of got) if (!(await settle(inv, decideInvoice(inv)))) asks.push(inv);
@@ -401,12 +404,32 @@ async function readInvoices(files) {
   for (let i = 0; i < asks.length; i++) {
     const inv = asks[i], d = decideInvoice(inv); if (await settle(inv, d)) continue; // an earlier answer may have settled it
     const r = await invAsk(inv, d.why, i + 1, asks.length); invEdit(inv, r);
-    if (r.t) { await invAttach(r.t, inv, r.total); n.saved++; } else { await invHold(inv, d.why, r.total); n.held++; }
+    if (r.t) { await invAttach(r.t, inv, r.total); n.saved++; log.push({ name: inv.name, k: 'ok', msg: 'แนบกับ ' + at(r.t) + ' · ' + who(inv) }); } else { await invHold(inv, d.why, r.total); n.held++; log.push({ name: inv.name, k: 'held', msg: esc(d.why) + ' · ' + who(inv) }); }
   }
   if (asks.length) { flush(); render(); }
-  got.forEach(inv => inv.urls.forEach(u => URL.revokeObjectURL(u)));
+  const kept = new Set(log.filter(x => x.k === 'drop').map(x => x.inv));
+  got.forEach(inv => { if (!kept.has(inv)) inv.urls.forEach(u => URL.revokeObjectURL(u)); });
+  invReport(log);
   const msg = [n.auto + n.saved ? `แนบใบกำกับภาษีแล้ว ${n.auto + n.saved} ใบ` : '', n.held ? `รอตรวจสอบ ${n.held} ใบ` : '', dropped.length ? `คัดออก ${dropped.length} ใบ (ไม่ใช่ใบกำกับภาษี: ${dropped.slice(0, 3).join(', ')}${dropped.length > 3 ? ' …' : ''})` : '', n.dup ? `เคยแนบแล้ว ${n.dup} ใบ` : ''].filter(Boolean).join(' · ');
   if (msg) toast(msg, 9000);
+}
+// Every file of an upload and what happened to it, so none goes missing unseen. A document left out as "not a tax
+// invoice" can still be kept for review from here (the reader may have missed its title).
+function invReport(log) {
+  if (!log.length) return;
+  const K = { ok: ['ok', 'แนบแล้ว'], held: ['warn', 'รอตรวจสอบ'], drop: ['mute', 'คัดออก'], dup: ['mute', 'เคยแนบแล้ว'], bad: ['bad', 'อ่านไม่ได้'] }, order = ['bad', 'drop', 'held', 'ok', 'dup'];
+  const rows = log.map((x, i) => [x, i]).sort((a, b) => order.indexOf(a[0].k) - order.indexOf(b[0].k));
+  const done = () => log.forEach(x => x.inv && x.k === 'drop' && x.inv.urls.forEach(u => URL.revokeObjectURL(u)));
+  openModal(`<h2>${ic('doc')} ผลการอ่านใบกำกับภาษี ${log.length} ไฟล์</h2>
+   <div class="form" style="max-height:60vh;overflow:auto;flex:none">${rows.map(([x, i]) => `<div class="cand" style="cursor:default"><div style="min-width:0;flex:1"><b style="overflow-wrap:anywhere">${esc(x.name)}</b> <span class="chip ${K[x.k][0]}">${K[x.k][1]}</span><div class="note">${x.msg}</div></div>${x.k === 'drop' ? `<button class="btn sm" data-m="keep" data-i="${i}">เก็บไว้ตรวจ</button>` : x.k === 'bad' ? `<button class="btn sm" data-m="retry" data-i="${i}">ลองใหม่</button>` : ''}</div>`).join('')}</div>
+   <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" data-m="close">ปิด</button></div>`, {
+    noFocus: true,
+    acts: {
+      async keep(el) { const x = log[+el.dataset.i]; el.disabled = true; await invHold({ ...x.inv, isInv: true }, 'ระบบคิดว่าไม่ใช่ใบกำกับภาษี โปรดตรวจ'); x.inv.urls.forEach(u => URL.revokeObjectURL(u)); x.k = 'held'; el.replaceWith(Object.assign(document.createElement('span'), { className: 'chip warn', textContent: 'เก็บไว้รอตรวจสอบแล้ว' })); flush(); render(); },
+      retry(el) { const x = log[+el.dataset.i]; closeModal(); handleInvoiceFiles([x.f]); },
+    },
+    onClose: done,
+  }, true);
 }
 // What the user typed over the reading: the number as given; a seller name they fixed is remembered (sc) for that seller's tax ID.
 function invEdit(inv, r) { inv.no = r.no; if (r.sc) { inv.seller = r.seller; inv.sc = 1; } else if (!r.seller) inv.seller = ''; }
@@ -642,7 +665,7 @@ async function readBatch() {
     try {
       const slip = await processFile(f, null, DB.settings.accounts);
       if (slip.fastDup) S.slips.push(slip);
-      else if (slip.notSlip && looksInvoice(slip.text)) { URL.revokeObjectURL(slip.url); invFiles.push(f); } // a tax invoice dropped among the slips
+      else if (looksInvoice(slip.text) && !/สำเร็จ|successful/i.test(slip.text)) { URL.revokeObjectURL(slip.url); invFiles.push(f); } // a tax invoice dropped among the slips (it has an amount and a date too, so it can look like a slip)
       else if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { f.bad = true; toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
@@ -924,7 +947,7 @@ const ACT = {
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
   slipview(el) { showSlips(el.dataset.v).catch(fail); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
-  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'invq-pick'(el) { invPoolPick(el.dataset.v).catch(fail); return false; }, 'invq-view'(el) { invPoolView(el.dataset.v).catch(fail); return false; }, 'pick-inv'() { pickInv(); return false; },
+  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'invq-pick'(el) { invPoolPick(el.dataset.v).catch(fail); return false; }, 'invq-view'(el) { invPoolView(el.dataset.v).catch(fail); return false; }, 'pick-inv'(el) { pickInv(el.dataset.v || null); return false; },
   'pool-pick'(el) { poolModal(el.dataset.v).catch(fail); return false; }, 'pool-more'() { S.poolShow = (S.poolShow || 20) + 60; },
   zoom(el) { viewer([el.dataset.v]); return false; },
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
