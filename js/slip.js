@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1212b';
-import { match } from './match.js?v=1212b';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1212b';
+import { DB, view, revision } from './store.js?v=1214a';
+import { match } from './match.js?v=1214a';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1214a';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -48,13 +48,13 @@ export async function readSlipText(canvas, onProgress, h) {
   return data.text || '';
 }
 
-function draw(img, maxSide) {
+export function draw(img, maxSide) {
   const k = Math.min(1, maxSide / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height); return c;
 }
-const toBlob = (canvas, q = 0.82) => new Promise(r => canvas.toBlob(r, 'image/jpeg', q));
-async function loadImage(file) {
+export const toBlob = (canvas, q = 0.82) => new Promise(r => canvas.toBlob(r, 'image/jpeg', q));
+export async function loadImage(file) {
   if (window.createImageBitmap) { try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { } }
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('เปิดรูปไม่ได้')); i.src = URL.createObjectURL(file); });
 }
@@ -84,7 +84,7 @@ function qrRef(data) {
 // ---------- text -> fields ----------
 const MON = [...MS.map((m, i) => [nz(m), i]), ...MF.map((m, i) => [nz(m), i]),
 ...['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].map((m, i) => [m, i])];
-function monthOf(word) {
+export function monthOf(word) {
   const k = nz(word).replace(/[^a-zก-๙]/g, ''); if (k.length < 2) return -1;
   for (const [m, i] of MON) if (k === m || (m.length >= 3 && k.startsWith(m)) ) return i;
   // OCR often drops marks: compare consonant skeletons of Thai short names

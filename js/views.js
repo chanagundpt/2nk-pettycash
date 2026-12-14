@@ -1,9 +1,9 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool } from './store.js?v=1212b';
-import { match, level } from './match.js?v=1212b';
-import { isClosed, beforeImport } from './slip.js?v=1212b';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1212b';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1212b';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision } from './store.js?v=1214a';
+import { match, level } from './match.js?v=1214a';
+import { isClosed, beforeImport } from './slip.js?v=1214a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214a';
 
 const now = today();
 export const S = {
@@ -105,9 +105,12 @@ function vHome() {
 // The slip buttons of every row take the same room: an invisible copy of the widest case ("ดูสลิป 88" and the + button)
 // sets the two column widths, so "ดูสลิป", "ดูสลิป 4" and "แนบสลิป" all line up.
 const slipSizer = () => `<span class="btn sm sz" aria-hidden="true">${ic('slip')}ดูสลิป 88</span><span class="btn sm ghost sz add" aria-hidden="true">${ic('plus')}</span>`;
-const slipBtn = t => `<span class="sbx">${(t.s || []).length
+// Tax invoices sit in a third column, right of the slip buttons. The column exists only once any entry has one.
+let invRev = -1, invAny = false;
+const anyInv = () => { if (invRev !== revision()) { invRev = revision(); invAny = view().list.some(t => (t.v || []).length); } return invAny; };
+const slipBtn = t => { const any = anyInv(), nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
   ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
-  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${slipSizer()}</span>`;
+  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ใบกำกับ 8</span>` : ''}</span>`; };
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 function txTable(rows, showSrc) {
@@ -231,10 +234,10 @@ function vSlip() {
       : `<div class="sub" style="margin-top:12px">สลิปที่เคยบันทึกแล้วหรือที่เลือกข้าม จะไม่ถูกบันทึกซ้ำ</div>${off.slice(0, lim).map(slipRow).join('')}${more(off, lim)}`;
   const out = n && !S.busy ? `<div class="card" style="${tab === 'hold' ? 'border-color:var(--warn)' : ''}"><div class="head"><div><h2>อ่านครบแล้ว ${n} รายการ</h2><div class="sub">เลือกกลุ่มที่จะจัดการ</div></div><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button></div>
     <div class="pills" style="max-width:100%;flex-wrap:wrap;margin-top:10px">${pills}</div>${body}</div>` : '';
-  return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div>
+  return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><div class="row"><button class="btn sm" data-act="pick-inv" data-w data-tip="รูปหรือ PDF ระบบหาคำว่าใบกำกับภาษี แล้วแนบกับรายการที่ยอดตรงกัน">${ic('doc')}แนบใบกำกับภาษี</button><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div></div>
    ${S.driveNote && !S.busy ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b></div></div>` : ''}${busy}${S.busy ? '' : autoCard() + dropped + out + poolCard()}
    <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกกี่รูปก็ได้ ไม่จำกัดจำนวน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
-     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้</li>${acc ? '<li>อ่านเสร็จแล้ว<b>บันทึกให้เองทันที</b> ไม่ต้องกดบันทึก</li><li>ใบที่ไม่แน่ใจยอด วันที่ หรือบัญชี จะไม่ลงให้ แต่ไปอยู่ที่ “สลิปรอตรวจสอบ” · ใบที่ไม่แน่ใจแค่หมวด บันทึกไว้พร้อมป้าย “ต้องตรวจสอบ” · ทุกเครื่องเห็นที่หน้าภาพรวม</li>' : '<li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li>'}<li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li></ul></div>
+     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้</li>${acc ? '<li>อ่านเสร็จแล้ว<b>บันทึกให้เองทันที</b> ไม่ต้องกดบันทึก</li><li>ใบที่ไม่แน่ใจยอด วันที่ หรือบัญชี จะไม่ลงให้ แต่ไปอยู่ที่ “สลิปรอตรวจสอบ” · ใบที่ไม่แน่ใจแค่หมวด บันทึกไว้พร้อมป้าย “ต้องตรวจสอบ” · ทุกเครื่องเห็นที่หน้าภาพรวม</li>' : '<li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li>'}<li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li><li>ใบกำกับภาษี (รูปหรือ PDF) วางที่นี่หรือกดปุ่ม “แนบใบกำกับภาษี” ระบบแนบกับรายการจ่ายที่ยอดตรงกัน ใบที่ไม่แน่ใจจะถามก่อน</li></ul></div>
     <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
      <div class="row" style="margin:12px 0;flex-wrap:nowrap"><input class="field" id="memo" placeholder="เช่น bg ส่งของ" value="${esc(S.memo)}" style="flex:2"><input class="field num" id="amt" inputmode="decimal" placeholder="ยอดเงิน" value="${esc(S.amt)}" style="flex:1"></div><div id="tryres">${tryRes()}</div></div></div>`;
 }

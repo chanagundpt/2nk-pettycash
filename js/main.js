@@ -1,21 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1212b';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1212b';
-import { GH } from './github.js?v=1212b';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1212b';
-import { match } from './match.js?v=1212b';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1212b';
-import { parseWorkbook, applyImport } from './importer.js?v=1212b';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1212b';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1212b';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214a';
+import { GH } from './github.js?v=1214a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1214a';
+import { match } from './match.js?v=1214a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214a';
+import { parseWorkbook, applyImport } from './importer.js?v=1214a';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214a';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214a';
 
-import * as storeMod from './store.js?v=1212b';
-import * as viewsMod from './views.js?v=1212b';
-import * as slipMod from './slip.js?v=1212b';
+import * as storeMod from './store.js?v=1214a';
+import * as viewsMod from './views.js?v=1214a';
+import * as slipMod from './slip.js?v=1214a';
 
-import { idbGet, idbSet } from './idb.js?v=1212b';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1212b';
-import * as animMod from './anim.js?v=1212b';
+import { idbGet, idbSet } from './idb.js?v=1214a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214a';
+import * as animMod from './anim.js?v=1214a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -39,8 +40,8 @@ function viewer(items, i = 0, opts = {}) {
   const el = document.createElement('div'); el.className = 'viewer';
   const draw = () => {
     const it = items[i];
-    el.innerHTML = `${it.url ? `<img src="${it.url}" alt="สลิป">` : '<div class="vcap">ยังโหลดรูปนี้ไม่ได้ (อาจยังส่งมาไม่ถึงจากอีกเครื่อง)</div>'}${it.cap ? `<div class="vcap">${it.cap}</div>` : ''}
-     <div class="row">${items.length > 1 ? `<button class="btn sm" data-v="-1" aria-label="ก่อนหน้า">${ic('l')}</button><span>${i + 1} / ${items.length}</span><button class="btn sm" data-v="1" aria-label="ถัดไป">${ic('r')}</button>` : ''}${it.url ? `<a class="btn sm" href="${it.url}" download="slip-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>` : ''}${opts.onAdd && !perm.readOnly ? `<button class="btn sm" data-add>${ic('plus')}แนบสลิปเพิ่ม</button>` : ''}${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>${opts.delLabel || 'ลบสลิปนี้'}</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`;
+    el.innerHTML = `${it.url ? `<img src="${it.url}" alt="${opts.alt || 'สลิป'}">` : '<div class="vcap">ยังโหลดรูปนี้ไม่ได้ (อาจยังส่งมาไม่ถึงจากอีกเครื่อง)</div>'}${it.cap ? `<div class="vcap">${it.cap}</div>` : ''}
+     <div class="row">${items.length > 1 ? `<button class="btn sm" data-v="-1" aria-label="ก่อนหน้า">${ic('l')}</button><span>${i + 1} / ${items.length}</span><button class="btn sm" data-v="1" aria-label="ถัดไป">${ic('r')}</button>` : ''}${it.url ? `<a class="btn sm" href="${it.url}" download="${opts.file || 'slip'}-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>` : ''}${opts.onAdd && !perm.readOnly ? `<button class="btn sm" data-add>${ic('plus')}${opts.addLabel || 'แนบสลิปเพิ่ม'}</button>` : ''}${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>${opts.delLabel || 'ลบสลิปนี้'}</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`;
   };
   draw(); let armed = false;
   el.addEventListener('click', e => {
@@ -204,6 +205,7 @@ function txModal(id, preset = {}) {
    <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || preset.n || '')}"></label>
    <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c || preset.c, st.type)}</select></label><div class="note" id="m-hint"></div>
    <div><div class="sub" style="margin-bottom:6px">สลิป</div><div class="thumbs" id="m-thumbs"></div></div>
+   ${t ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="sub">ใบกำกับภาษี: ${(t.v || []).filter(x => !x.g).length ? (t.v || []).filter(x => !x.g).map(x => esc(x.no || 'ไม่มีเลขที่') + (x.amt ? ' (' + f2(x.amt) + ')' : '')).join(', ') : 'ยังไม่มี'}</span><span class="row" style="flex-wrap:nowrap">${(t.v || []).length ? `<button class="btn sm" data-m="invview">${ic('doc')}ดู</button>` : ''}<button class="btn sm ghost" data-m="invadd" data-w>${ic('plus')}แนบ</button></span></div>` : ''}
    ${t ? `<div class="note">${cyc && !cyc.pre ? 'อยู่ในรอบเบิกที่ ' + cyc.no + ' · ' : ''}ที่มา: ${{ excel: 'นำเข้าจาก Excel', slip: 'อัปโหลดสลิป', manual: 'กรอกเอง' }[t.src] || t.src}</div>` : ''}
    <div class="err" id="m-err"></div>
    <div class="row">${t ? `<button class="btn" data-m="del" data-w style="color:var(--bad)">ลบรายการ</button>` : ''}<span style="flex:1"></span><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="save" data-w>บันทึก</button></div></div>`, {
@@ -220,6 +222,7 @@ function txModal(id, preset = {}) {
         });
       },
       zoom(el) { viewer([el.dataset.v]); },
+      invview() { closeModal(); showInv(t.id).catch(fail); }, invadd() { closeModal(); pickInv(t.id); },
       unslip(el) { const k = el.dataset.v; st.slips = st.slips.filter(s => s.id !== k); st.added = st.added.filter(s => s.id !== k); thumbs(); },
       async save() {
         const d = $('#m-date').value, a = parseAmount($('#m-amt').value), c = $('#m-cat').value, n = $('#m-note').value.trim();
@@ -342,6 +345,98 @@ async function poolModal(pid) {
     },
     onChange(el) { if (el.name === 'pp') $('#pp-amt').value = el.dataset.amt; },
   }, true);
+}
+
+// ---------- tax invoices (ใบกำกับภาษี) ----------
+// Attached to an entry as t.v: one record per page; the first page carries what was read (h, amt, no, dt, sel),
+// later pages point to it with g. Pages are stored exactly like slip pictures, so they sync the same way.
+const invCap = (r, k, n) => ['ใบกำกับภาษี' + (r.no ? ' เลขที่ ' + esc(r.no) : ''), r.dt ? dL(r.dt) : '', r.amt ? 'ยอด ' + f2(r.amt) : '', r.sel ? esc(r.sel) : '', n > 1 ? `หน้า ${k + 1} จาก ${n}` : ''].filter(Boolean).join(' · ');
+async function showInv(id) {
+  const t = view().byId.get(id); if (!t || !(t.v || []).length) return;
+  const urls = await Promise.all(t.v.map(r => slipUrl(r).catch(() => ''))), grp = r => r.g || r.id;
+  viewer(t.v.map((r, k) => { const pages = t.v.filter(x => grp(x) === grp(r)); return { url: urls[k], cap: invCap(pages[0], pages.indexOf(r), pages.length) }; }), 0, {
+    alt: 'ใบกำกับภาษี', file: 'tax-invoice', addLabel: 'แนบใบกำกับเพิ่ม', delLabel: 'เอาใบกำกับนี้ออก', onAdd: () => pickInv(id),
+    onDelete: i => { const cur = view().byId.get(id), g = grp(cur.v[i]); putTx({ id, v: cur.v.filter(x => grp(x) !== g) }); toast('เอาใบกำกับภาษีออกจากรายการนี้แล้ว'); flush(); },
+  });
+}
+async function invAttach(t, inv, total = inv.total) {
+  const recs = [];
+  for (let k = 0; k < inv.pages.length; k++) {
+    const id = k ? inv.id + '-' + (k + 1) : inv.id, p = await addSlipBlob(id, inv.pages[k], ym(t.d));
+    recs.push(k ? { id, p, g: inv.id } : { id, p, h: inv.hash, amt: total || 0, ...(inv.no ? { no: inv.no } : {}), ...(inv.date ? { dt: inv.date } : {}), ...(inv.seller ? { sel: inv.seller } : {}) });
+  }
+  const cur = view().byId.get(t.id); putTx({ id: t.id, v: [...(cur.v || []), ...recs] });
+}
+let invTarget = null, invRun = Promise.resolve();
+function pickInv(id = null) { if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว'); invTarget = id; const el = $('#pick-inv'); el.value = ''; el.click(); }
+function handleInvoiceFiles(files) {
+  files = [...files].filter(f => f.type.startsWith('image/') || isPdf(f)); if (!files.length) return;
+  if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
+  return (invRun = invRun.then(() => readInvoices(files)).catch(fail));
+}
+// Read every file (a few at a time), attach the sure ones on the spot, then ask about the rest one by one.
+async function readInvoices(files) {
+  const got = [], queue = [...files]; let done = 0;
+  const tick = () => toast(`กำลังอ่านใบกำกับภาษี ${done} จาก ${files.length}…`, 120000); tick();
+  await Promise.all(Array.from({ length: Math.min(readerCount(), files.length) }, async () => {
+    while (queue.length) { const f = queue.shift(); try { got.push(await readInvoice(f)); } catch (e) { console.error(e); toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + (e.message || e), 5000); } done++; tick(); }
+  }));
+  let auto = 0, dup = 0, asked = 0, saved = 0; const asks = [];
+  for (const inv of got) { const d = decideInvoice(inv); if (d.kind === 'dup') dup++; else if (d.kind === 'auto') { await invAttach(d.t, inv); auto++; } else asks.push(inv); }
+  if (auto) { flush(); render(); }
+  $('#toast').hidden = true;
+  for (const inv of asks) { const d = decideInvoice(inv); if (d.kind === 'dup') { dup++; continue; } if (await invAsk(inv, d.why, ++asked, asks.length)) saved++; }
+  if (saved) flush();
+  got.forEach(inv => inv.urls.forEach(u => URL.revokeObjectURL(u)));
+  const msg = [auto + saved ? `แนบใบกำกับภาษีแล้ว ${auto + saved} ใบ` : '', asks.length - saved ? `ข้าม ${asks.length - saved} ใบ` : '', dup ? `เคยแนบแล้ว ${dup} ใบ` : ''].filter(Boolean).join(' · ');
+  if (msg) toast(msg, 6000);
+}
+// One document the system is not sure about: show what was read and the entries with the same amount; the user picks.
+function invAsk(inv, why, i, n) {
+  return new Promise(res => {
+    let total = inv.total > 0 ? inv.total : 0, done = false;
+    const list = () => { const c = invoiceCands(total, inv.date); return c.length ? c.map(x => `<label class="cand"><input type="radio" name="iv" value="${x.t.id}" ${c.length === 1 && !x.has ? 'checked' : ''}><div><b>${dL(x.t.d)} · ${esc(catName(x.t.c))} · ${f2(x.t.a)}</b> <span class="chip ok">ยอดตรง</span>${inv.date && x.dd ? ` <span class="chip ${x.dd > 10 ? 'warn' : 'mute'}">ห่าง ${x.dd} วัน</span>` : ''}${x.has ? ' <span class="chip warn">มีใบกำกับแล้ว</span>' : ''}
+      <div class="note">${[esc(x.t.n || ''), (x.t.s || []).length ? 'มีสลิป ' + x.t.s.length + ' ใบ' : 'ยังไม่มีสลิป'].filter(Boolean).join(' · ')}</div></div></label>`).join('')
+      : `<div class="empty" style="padding:12px 0">${total > 0 ? `ไม่มีรายการจ่ายยอด ${f2(total)} ${inv.date ? 'ในช่วงวันที่ของเอกสาร' : 'ใน 6 เดือนที่ผ่านมา'} · ถ้ายอดที่อ่านได้ผิด แก้ในช่องด้านบน` : 'กรอกยอดรวมของเอกสารเพื่อหารายการ'}</div>`; };
+    const kind = inv.isInv ? (inv.short ? 'ใบกำกับภาษีอย่างย่อ' : 'ใบกำกับภาษี') : 'ไม่พบคำว่าใบกำกับภาษี';
+    openModal(`<h2>${ic('doc')} ใบกำกับภาษีนี้เป็นของรายการไหน${n > 1 ? ` <span class="sub" style="font-weight:400">(${i} จาก ${n})</span>` : ''}</h2>
+     <div class="alert warn">${ic('warn')}<div><b>${esc(why)}</b></div></div>
+     <div class="row" style="align-items:flex-start;flex-wrap:nowrap">${inv.urls[0] ? `<img src="${inv.urls[0]}" alt="ใบกำกับภาษี" style="width:clamp(84px,26vw,130px);flex:none;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#fff" data-m="zoom">` : ''}
+      <div class="kv" style="flex:1;grid-template-columns:auto 1fr;min-width:0"><span>ไฟล์</span><b style="overflow-wrap:anywhere">${esc(inv.name)}</b><span>ประเภท</span><b>${kind}</b><span>เลขที่</span><b>${esc(inv.no || '-')}</b><span>วันที่</span><b>${inv.date ? dL(inv.date) : 'อ่านไม่ได้'}</b><span>ผู้ขาย</span><b>${esc(inv.seller || '-')}</b>${inv.vat ? `<span>ภาษีมูลค่าเพิ่ม</span><b class="num">${f2(inv.vat)}</b>` : ''}</div></div>
+     <label style="display:block;margin-top:10px">ยอดรวมทั้งสิ้นในเอกสาร<input class="field num" id="iv-amt" inputmode="decimal" value="${total ? total.toFixed(2) : ''}"></label>
+     <div class="note">ถ้าระบบอ่านยอดผิด แก้ตัวเลขได้ รายการด้านล่างจะเปลี่ยนตาม</div>
+     <div class="sub" style="margin:10px 0 6px">รายการจ่ายที่ยอดตรงกัน (ใกล้วันที่ในเอกสารอยู่บนสุด)</div>
+     <div class="form" id="iv-list" style="max-height:34vh;overflow:auto;flex:none">${list()}</div>
+     <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ข้ามใบนี้</button><button class="btn pri" data-m="ok" data-w>แนบกับรายการที่เลือก</button></div>`, {
+      noFocus: true,
+      acts: {
+        zoom() { viewer(inv.urls.map((url, k) => ({ url, cap: inv.urls.length > 1 ? `หน้า ${k + 1} จาก ${inv.urls.length}` : '' })), 0, { alt: 'ใบกำกับภาษี', file: 'tax-invoice' }); },
+        async ok() {
+          const pick = $('input[name=iv]:checked', layer), err = m => { $('#m-err').textContent = m; };
+          if (!pick) return err('เลือกรายการก่อน หรือกด “ข้ามใบนี้”'); const t = view().byId.get(pick.value); if (!t) return err('ไม่พบรายการนี้แล้ว');
+          if (!sameAmt(t.a, total)) return err('ยอดต้องตรงกับรายการ');
+          done = true; closeModal(); await invAttach(t, inv, total); res(true);
+        },
+      },
+      onInput(el) { if (el.id === 'iv-amt') { const v = parseAmount(el.value); total = v > 0 ? v : 0; $('#iv-list').innerHTML = list(); } },
+      onClose() { if (!done) res(false); },
+    }, true);
+  });
+}
+// From one entry's own buttons: the user already chose the entry, so only a doubt about the document is asked.
+async function invAttachFiles(id, files) {
+  let n = 0;
+  for (const f of [...files].filter(f => f.type.startsWith('image/') || isPdf(f))) {
+    toast('กำลังอ่านเอกสาร…', 120000); let inv;
+    try { inv = await readInvoice(f); } catch (e) { toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + (e.message || e), 5000); continue; }
+    const t = view().byId.get(id); if (!t) return; const other = findInvoice(inv.hash);
+    if (other) { toast(other.id === id ? 'ใบกำกับนี้แนบกับรายการนี้อยู่แล้ว' : `ใบกำกับนี้แนบอยู่กับรายการ ${dL(other.d)} · ${catName(other.c)} · ${f2(other.a)} แล้ว`, 5000); continue; }
+    $('#toast').hidden = true;
+    const doubts = [!inv.isInv && 'ไม่พบคำว่า “ใบกำกับภาษี” ในเอกสารนี้', !(inv.total > 0) ? 'อ่านยอดรวมในเอกสารไม่ได้' : !sameAmt(inv.total, t.a) && `ยอดในเอกสาร ${f2(inv.total)} ไม่ตรงกับยอดรายการ ${f2(t.a)}`].filter(Boolean);
+    if (doubts.length && !(await confirmModal(`${ic('warn')} ตรวจก่อนแนบ`, `<img src="${inv.urls[0]}" alt="ใบกำกับภาษี" style="width:110px;float:right;margin:0 0 8px 10px;border-radius:8px;border:1px solid var(--line);background:#fff">${doubts.join('<br>')}<br><br>รายการ: ${dL(t.d)} · ${esc(catName(t.c))} · ${f2(t.a)}`, 'แนบต่อ'))) { inv.urls.forEach(u => URL.revokeObjectURL(u)); continue; }
+    await invAttach(view().byId.get(id), inv); inv.urls.forEach(u => URL.revokeObjectURL(u)); n++;
+  }
+  if (n) { toast(n > 1 ? `แนบใบกำกับภาษีแล้ว ${n} ใบ` : 'แนบใบกำกับภาษีแล้ว'); flush(); } else if (!M) $('#toast').hidden = true;
 }
 
 // ---------- slip batch ----------
@@ -491,6 +586,7 @@ async function commitNow() {
 }
 const fileQueue = [];
 async function handleSlipFiles(files, bg = false) { // bg: pulled from Google Drive, so the screen stays where the user is
+  const pdfs = [...files].filter(isPdf); if (pdfs.length && !bg) handleInvoiceFiles(pdfs); // a PDF is never a transfer slip: it is a document
   files = [...files].filter(f => f.type.startsWith('image/')); if (!files.length) return;
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
@@ -511,14 +607,17 @@ async function readBatch() {
     try {
       const slip = await processFile(f, null, DB.settings.accounts);
       if (slip.fastDup) S.slips.push(slip);
+      else if (slip.notSlip && looksInvoice(slip.text)) { URL.revokeObjectURL(slip.url); invFiles.push(f); } // a tax invoice dropped among the slips
       else if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { f.bad = true; toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
     S.busy.done++;
     try { tick(); } catch (e) { console.error(e); } // one bad picture must never stall the rest of the batch
   };
+  const invFiles = [];
   try { await Promise.all(Array.from({ length: par }, async () => { while (fileQueue.length) await one(fileQueue.shift()); })); }
   finally { S.busy = null; }
+  if (invFiles.length) handleInvoiceFiles(invFiles);
   if (!DB.settings.accounts.length && S.slips.some(s => s.fresh)) { redecide(); render(); return accountPicker(); }
   sortByAccount(); redecide(); render();
   if (autoOn()) return autoCommit();
@@ -790,6 +889,7 @@ const ACT = {
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
   slipview(el) { showSlips(el.dataset.v).catch(fail); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
+  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'pick-inv'() { pickInv(); return false; },
   'pool-pick'(el) { poolModal(el.dataset.v).catch(fail); return false; }, 'pool-more'() { S.poolShow = (S.poolShow || 20) + 60; },
   zoom(el) { viewer([el.dataset.v]); return false; },
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
@@ -867,6 +967,7 @@ root.addEventListener('focusout', e => { if (e.target.id === 'r-to') setTimeout(
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'pick-slips') return handleSlipFiles(t.files);
+  if (t.id === 'pick-inv') { const id = invTarget; invTarget = null; return id ? invAttachFiles(id, t.files).catch(fail) : handleInvoiceFiles(t.files); }
   if (t.id === 'pick-one') { const fs = [...t.files], fn = onePick; onePick = null; if (fs.length && fn) Promise.resolve(fn(fn.many ? fs : fs[0])).catch(fail); return; }
   if (t.id === 'pick-xlsx') { if (t.files[0]) importXlsx(t.files[0]); return; }
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
