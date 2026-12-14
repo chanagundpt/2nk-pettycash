@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214f';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214f';
-import { GH } from './github.js?v=1214f';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214f';
-import { match } from './match.js?v=1214f';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214f';
-import { parseWorkbook, applyImport } from './importer.js?v=1214f';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214f';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214f';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214f';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214g';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214g';
+import { GH } from './github.js?v=1214g';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214g';
+import { match } from './match.js?v=1214g';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214g';
+import { parseWorkbook, applyImport } from './importer.js?v=1214g';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214g';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214g';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214g';
 
-import * as storeMod from './store.js?v=1214f';
-import * as viewsMod from './views.js?v=1214f';
-import * as slipMod from './slip.js?v=1214f';
+import * as storeMod from './store.js?v=1214g';
+import * as viewsMod from './views.js?v=1214g';
+import * as slipMod from './slip.js?v=1214g';
 
-import { idbGet, idbSet } from './idb.js?v=1214f';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214f';
-import * as animMod from './anim.js?v=1214f';
+import { idbGet, idbSet } from './idb.js?v=1214g';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214g';
+import * as animMod from './anim.js?v=1214g';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -949,9 +949,9 @@ async function driveSave() {
 const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
   period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
-  review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true, src: '', recent: false }; },
+  review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true, src: '', doc: '', recent: false }; },
   ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; if (S.f.review) S.f.recent = false; },
-  'frecent-go'() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: false, src: '', recent: true }; S.txShow = 300; },
+  'frecent-go'() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: false, src: '', doc: '', recent: true }; S.txShow = 300; },
   frecent() { S.f.recent = !S.f.recent; if (S.f.recent) S.f.review = false; S.txShow = 300; }, cycmore() { S.cycMore = true; },
   vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
@@ -1042,6 +1042,7 @@ document.addEventListener('change', e => {
   if (M && layer.contains(t)) return M.onChange?.(t);
   if (t.id === 'fcat') { S.f.cat = t.value; requestAnim(); render(); }
   else if (t.id === 'fsrc') { S.f.src = t.value; S.txShow = 300; requestAnim(); render(); }
+  else if (t.id === 'fdoc') { S.f.doc = t.value; S.txShow = 300; requestAnim(); render(); }
   else if (t.id === 'r-from') {
     // pick the start day, then the "to" calendar opens by itself; the page reloads once both ends are set
     const v = t.value, to = document.getElementById('r-to'); if (!okDay(v) || !to) return;
