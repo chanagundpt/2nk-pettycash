@@ -1,9 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision } from './store.js?v=1214a';
-import { match, level } from './match.js?v=1214a';
-import { isClosed, beforeImport } from './slip.js?v=1214a';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214a';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214a';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214b';
+import { invoiceCands } from './invoice.js?v=1214b';
+import { match, level } from './match.js?v=1214b';
+import { isClosed, beforeImport } from './slip.js?v=1214b';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214b';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214b';
 
 const now = today();
 export const S = {
@@ -187,6 +188,13 @@ function poolCard() {
    ${wait.slice(0, lim).map(p => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${dS(p.d)}${p.s[0].at && p.s[0].at.length > 10 ? ' ' + p.s[0].at.slice(11) + ' น.' : ''} · <span class="num">${f2(p.a)}</span></b>${p.n ? ' · ' + esc(p.n) : ''}${p.r ? `<div class="note">${esc(p.r)}</div>` : ''}</div><button class="btn sm" data-act="pool-pick" data-v="${p.id}" data-w style="flex:none">ตรวจสอบ</button></div>`).join('')}
    ${wait.length > lim ? `<div style="text-align:center;padding-top:12px"><button class="btn sm" data-act="pool-more">แสดงเพิ่ม (เหลืออีก ${wait.length - lim})</button></div>` : ''}</div>`;
 }
+// Tax invoices with no entry yet. An entry with the same amount added later shows up as "มีรายการยอดตรงแล้ว".
+function invPoolCard() {
+  const wait = invPool(); if (!wait.length) return '';
+  return `<div class="card" style="border-color:var(--warn)"><div class="head"><div><h2>${ic('doc')} ใบกำกับภาษีรอตรวจสอบ ${wait.length} ใบ</h2><div class="sub">เป็นใบกำกับภาษี แต่ยังไม่พบรายการจ่ายที่ยอดตรงกัน หรืออ่านยอดไม่ได้ เก็บรูปไว้ในระบบแล้ว ไม่มีผลต่อยอดคงเหลือ</div></div></div>
+   ${wait.slice(0, 60).map(p => { const hit = p.a > 0 && invoiceCands(p.a, (p.v.find(r => !r.g) || {}).dt || '').length; return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${dS(p.d)} · <span class="num">${p.a > 0 ? f2(p.a) : 'อ่านยอดไม่ได้'}</span></b>${p.n ? ' · ' + esc(p.n) : ''}${hit ? ' <span class="chip ok">มีรายการยอดตรงแล้ว</span>' : ''}${p.r ? `<div class="note">${esc(p.r)}</div>` : ''}</div>
+     <div class="row" style="flex-wrap:nowrap;flex:none"><button class="btn sm" data-act="invq-view" data-v="${p.id}">ดู</button><button class="btn sm ${hit ? 'pri' : ''}" data-act="invq-pick" data-v="${p.id}" data-w>จับคู่</button></div></div>`; }).join('')}</div>`;
+}
 // What the last batch did on its own: every entry it saved, so a wrong one is one tap away.
 function autoCard() {
   const a = S.auto; if (!a) return '';
@@ -235,9 +243,9 @@ function vSlip() {
   const out = n && !S.busy ? `<div class="card" style="${tab === 'hold' ? 'border-color:var(--warn)' : ''}"><div class="head"><div><h2>อ่านครบแล้ว ${n} รายการ</h2><div class="sub">เลือกกลุ่มที่จะจัดการ</div></div><button class="btn sm" data-act="slip-clear">ล้างทั้งหมด</button></div>
     <div class="pills" style="max-width:100%;flex-wrap:wrap;margin-top:10px">${pills}</div>${body}</div>` : '';
   return `<div class="head"><div><h1>อัปโหลดสลิป</h1><div class="sub">ส่งสลิปที่โอนแล้ว ระบบอ่านยอดเงิน วันที่ และโน้ต จัดหมวดให้ และตรวจว่าซ้ำกับรายการที่บันทึกไว้หรือไม่</div></div><div class="row"><button class="btn sm" data-act="pick-inv" data-w data-tip="รูปหรือ PDF ระบบหาคำว่าใบกำกับภาษี แล้วแนบกับรายการที่ยอดตรงกัน">${ic('doc')}แนบใบกำกับภาษี</button><button class="btn sm" data-act="manual" data-w>${ic('plus')}กรอกเอง</button></div></div>
-   ${S.driveNote && !S.busy ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b></div></div>` : ''}${busy}${S.busy ? '' : autoCard() + dropped + out + poolCard()}
+   ${S.driveNote && !S.busy ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b></div></div>` : ''}${busy}${S.busy ? '' : autoCard() + dropped + out + poolCard() + invPoolCard()}
    <div class="grid g2"><div class="card"><div class="drop" id="drop" data-act="pick-slips" role="button" tabindex="0">${ic('up')}<b>ลากสลิปมาวาง หรือแตะเพื่อเลือกรูป</b><span style="font-size:12.5px">เลือกกี่รูปก็ได้ ไม่จำกัดจำนวน บนมือถือเลือกจากคลังภาพหรือถ่ายใหม่ได้</span></div>
-     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้</li>${acc ? '<li>อ่านเสร็จแล้ว<b>บันทึกให้เองทันที</b> ไม่ต้องกดบันทึก</li><li>ใบที่ไม่แน่ใจยอด วันที่ หรือบัญชี จะไม่ลงให้ แต่ไปอยู่ที่ “สลิปรอตรวจสอบ” · ใบที่ไม่แน่ใจแค่หมวด บันทึกไว้พร้อมป้าย “ต้องตรวจสอบ” · ทุกเครื่องเห็นที่หน้าภาพรวม</li>' : '<li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li>'}<li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li><li>ใบกำกับภาษี (รูปหรือ PDF) วางที่นี่หรือกดปุ่ม “แนบใบกำกับภาษี” ระบบแนบกับรายการจ่ายที่ยอดตรงกัน ใบที่ไม่แน่ใจจะถามก่อน</li></ul></div>
+     <ul class="sub" style="margin:12px 0 0;padding-left:18px"><li>${acc ? 'เก็บเฉพาะสลิปที่โอนจากบัญชี 2NK ลงท้าย <b>' + esc(acc.d) + '</b> สลิปจากบัญชีอื่นจะถูกทิ้ง' : 'ครั้งแรกระบบจะให้เลือกว่าบัญชีไหนเป็นของ 2NK แล้วทิ้งสลิปจากบัญชีอื่น'}</li><li>รูปที่ไม่ใช่สลิปจะถูกคัดออกให้ รูปที่คัดออกดูและนำกลับได้</li>${acc ? '<li>อ่านเสร็จแล้ว<b>บันทึกให้เองทันที</b> ไม่ต้องกดบันทึก</li><li>ใบที่ไม่แน่ใจยอด วันที่ หรือบัญชี จะไม่ลงให้ แต่ไปอยู่ที่ “สลิปรอตรวจสอบ” · ใบที่ไม่แน่ใจแค่หมวด บันทึกไว้พร้อมป้าย “ต้องตรวจสอบ” · ทุกเครื่องเห็นที่หน้าภาพรวม</li>' : '<li>ถ้าไม่แน่ใจ ระบบจะขึ้นกล่องให้คุณเลือกก่อนบันทึก</li>'}<li>ถ้ายอดและวันที่ตรงกับรายการที่บันทึกไว้แล้ว ระบบจะแนบรูปสลิปเข้ารายการนั้น ไม่ลงรายการซ้ำ</li><li>สลิปใบเดิมที่อัปโหลดซ้ำจะถูกข้าม</li><li>ใบกำกับภาษี (รูปหรือ PDF) วางที่นี่หรือกดปุ่ม “แนบใบกำกับภาษี” ระบบแนบกับรายการจ่ายที่ยอดตรงกัน ใบที่ไม่แน่ใจจะถามก่อน ใบที่ยังไม่มียอดตรงเก็บไว้ที่ “ใบกำกับภาษีรอตรวจสอบ” เอกสารที่ไม่ใช่ใบกำกับภาษีถูกคัดออก</li></ul></div>
     <div class="card"><h2>ลองพิมพ์โน้ต</h2><div class="sub">ดูว่าโน้ตแบบนี้ระบบจะจัดเข้าหมวดไหน ตัวจับคู่เรียนรู้จากรายการทั้งหมดของคุณ</div>
      <div class="row" style="margin:12px 0;flex-wrap:nowrap"><input class="field" id="memo" placeholder="เช่น bg ส่งของ" value="${esc(S.memo)}" style="flex:2"><input class="field num" id="amt" inputmode="decimal" placeholder="ยอดเงิน" value="${esc(S.amt)}" style="flex:1"></div><div id="tryres">${tryRes()}</div></div></div>`;
 }

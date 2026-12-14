@@ -1,8 +1,8 @@
 // Tax invoices (ใบกำกับภาษี): file (photo or PDF) -> pages + text -> fields -> which entry it belongs to.
 // A PDF that carries its own text is read straight from it (instant, exact); a scan or photo is read by the OCR pool.
-import { DB, view } from './store.js?v=1214a';
-import { withReader, draw, toBlob, loadImage, monthOf } from './slip.js?v=1214a';
-import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1214a';
+import { DB, view, invPool } from './store.js?v=1214b';
+import { withReader, draw, toBlob, loadImage, monthOf } from './slip.js?v=1214b';
+import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1214b';
 
 const MAX_PAGES = 4;
 let pdfLib = null;
@@ -54,18 +54,27 @@ const money = l => [...l.matchAll(MONEY)].map(m => parseFloat(m[0].replace(/,/g,
 // OCR habits on printed numbers: "1 ,070 .00", "1.070,00" is not Thai style so is left alone.
 // On a total line OCR also loses the decimal point or turns the comma into a dot: "1.000 00", "321 00" -> 1,000.00, 321.00
 const loose = l => l.replace(/(^|\s{2,}|[^\d\s.,])(\d{1,3})[.,](\d{3}) (\d{2})(?=\s{2,}|\s*$|[^\d.,])/g, '$1$2,$3.$4').replace(/(^|\s{2,}|[^\d\s.,])(\d{1,6}) (\d{2})(?=\s{2,}|\s*$|[^\d.,])/g, '$1$2.$3');
-const tidyNums = l => l.replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s+\.\s*(\d{2})(?!\d)/g, '$1.$2').replace(/(\d)\.\s+(\d{2})(?!\d)/g, '$1.$2')
+const tidyNums = l => l.replace(/(?<![\d.,])(\d{1,3})\.(\d{3})\.\s?(\d{2})(?!\d)/g, '$1,$2.$3').replace(/(\d)\s*,\s*(\d{3})/g, '$1,$2').replace(/(\d)\s+\.\s*(\d{2})(?!\d)/g, '$1.$2').replace(/(\d)\.\s+(\d{2})(?!\d)/g, '$1.$2')
   .replace(/(^|[^\d.,])(\d{1,3}) (\d{3}\.\d{2})(?!\d)/g, '$1$2,$3');
 // Thai PDF fonts often place tone marks and vowels with private-use glyphs (U+F700..F71A); put the real letters back.
 const PUA = { 0xF700: 'ฐ', 0xF701: 'ญ', 0xF705: '่', 0xF706: '้', 0xF707: '๊', 0xF708: '๋', 0xF709: '์', 0xF70A: '่', 0xF70B: '้', 0xF70C: '๊', 0xF70D: '๋', 0xF70E: '์', 0xF70F: 'ญ', 0xF710: 'ั', 0xF711: 'ํ', 0xF712: '็', 0xF713: '่', 0xF714: '้', 0xF715: '๊', 0xF716: '๋', 0xF717: '์', 0xF718: 'ุ', 0xF719: 'ู', 0xF71A: 'ฺ' };
 const thaiFix = s => s.replace(/[\uF700-\uF71A]/g, c => PUA[c.charCodeAt(0)] || '').replace(/ํา/g, 'ำ').replace(/ํ\s*า/g, 'ำ'); // ํ + า (as OCR and many PDF fonts write it) is ำ
 const compact = s => thaiFix(s).replace(/\s+/g, '');
 export const INV_WORD = /ใบกำกับภาษี|ใบกำกับภา|กำกับภาษี|taxinvoice|taxinv0ice|tax1nvoice/i;
-export const looksInvoice = text => INV_WORD.test(compact(text || ''));
-const GRAND = /รวม.?[ทห]ั้ง.?สิ้น|[ทห]ั้งสิ้น|ยอดสุ.?ธิ|รวมสุ.?ธิ|ยอดรวมสุทธิ|จำนวนเงินรวม|รวมเป็นเงิน|ยอดชำระ|ยอดที่ต้องชำระ|grandtotal|totalamount|nettotal|netamount|amountdue|totaldue|totalpayment|รวมเงินทั้งหมด/i;
+// Is this document a tax invoice? The words must stand as its title ("ใบกำกับภาษี / TAX INVOICE", "ใบเสร็จรับเงิน/ใบกำกับภาษี"),
+// not inside a sentence ("ขอสงวนสิทธิ์ในการแก้ไขใบกำกับภาษี..." on a billing note), and never "ไม่ใช่ใบกำกับภาษี".
+const TITLE_WORDS = /ใบกำกับภาษี|ใบกำกับภา|กำกับภาษี|taxinvoice|taxinv0ice|tax1nvoice|ใบเสร็จรับเงิน|ใบเสร็จ|ใบส่งสินค้า|ใบส่งของ|ใบกำกับสินค้า|ใบแจ้งหนี้|ใบส่งของ|receipt|deliveryorder|deliverynote|invoice|ต้นฉบับ|original|อย่างย่อ|abb\.?|เอกสารออกเป็นชุด|[\/()\[\]|:.,\-–—_'"`~*]/gi;
+const NOT_INV = /ไม่ใ.{0,2}ใบ.?ก.?.?กับ|ไม่ใ.{0,2}ใบกำกับ|notataxinvoice/i;
+function invTitle(text) {
+  const raw = thaiFix(text || '');
+  if (NOT_INV.test(compact(raw))) return false;
+  return raw.split(/\n|\s{3,}/).some(seg => { const k = compact(seg); return (INV_WORD.test(k) || /TAX\s*INVOICE/i.test(seg)) && k.replace(TITLE_WORDS, '').length <= 14; });
+}
+export const looksInvoice = invTitle;
+const GRAND = /รวม.?[ทห]ั้ง.?สิ้น|[ทห]ั้งสิ้น|ยอดสุ.?ธิ|รวมสุ.?ธิ|ยอดรวมสุทธิ|[ชข]ำระ.?ส.?.?ทธิ|ราคารวม|netamt|totalamt|จำนวนเงินรวม|รวมเป็นเงิน|ยอดชำระ|ยอดที่ต้องชำระ|grandtotal|totalamount|nettotal|netamount|amountdue|totaldue|totalpayment|รวมเงินทั้งหมด/i;
 const NOT_TOTAL = /ก่อน(ภาษี|vat)|ไม่รวม|exclud|before|ส่วนลด|discount|มูลค่าสินค้า|subtotal|มัดจำ|deposit|หักภาษี|withholding|ณที่จ่าย|เงินทอน|change|รับเงิน(สด)?$/i;
 const VAT = /ภาษีมูลค่าเพิ่ม|ภาษี|vat/i, SUB = /ก่อน(ภาษี|vat)|ไม่รวมภาษี|มูลค่าสินค้า|subtotal|exclud|รวมเงิน|ราคาสินค้า/i;
-const SELF = () => new RegExp(['2\\s*n\\s*k', ...(DB.settings.company && !/^2nk$/i.test(DB.settings.company) ? [DB.settings.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')] : [])].join('|'), 'i');
+const SELF = () => new RegExp(['2\\s*n\\s*k', '2\\s*เอ็?น\\s*เค', 'ทูเอ็นเค', 'เอเจนซี', ...(DB.settings.company && !/^2nk$/i.test(DB.settings.company) ? [DB.settings.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')] : [])].join('|'), 'i');
 
 function readDate(lines) {
   const ok = d => d && d >= addDays(today(), -550) && d <= addDays(today(), 7);
@@ -85,12 +94,12 @@ function readDate(lines) {
 
 export function parseInvoice(text) {
   const raw = thaiFix(text || ''), lines = raw.split(/\n/).map(l => tidyNums(l.replace(/[|]/g, ' ').replace(/[ \t]+/g, m => m.length >= 3 ? '   ' : ' ').trim())).filter(Boolean);
-  const all = compact(raw), out = { isInv: INV_WORD.test(all) || /TAX\s*INVOICE/i.test(raw), short: /อย่างย่อ/.test(all), total: 0, sure: false, vat: 0, sub: 0, date: '', no: '', seller: '' };
+  const all = compact(raw), out = { isInv: invTitle(raw), short: /อย่างย่อ/.test(all), total: 0, sure: false, vat: 0, sub: 0, date: '', no: '', seller: '' };
   // ---- total ----
   const grand = [], subs = [], vats = [], weak = [];
   lines.forEach((l, i) => {
     const k = compact(l), labelled = GRAND.test(k) || SUB.test(k) || VAT.test(k) || /รวม|total/i.test(k), m = s => money(labelled ? loose(s) : s);
-    const vals = m(l).length ? m(l).slice(-1) : !/\d/.test(l.replace(/\d{1,2}\s*%/, '')) ? m(lines[i + 1] || '').slice(-1) : [];
+    const nx = lines[i + 1] || '', vals = m(l).length ? m(l).slice(-1) : !/\d/.test(l.replace(/\d{1,2}\s*%/, '')) && !/[A-Za-zก-๙]{2}/.test(nx) ? m(nx).slice(-1) : [];
     if (!vals.length) return;
     if (GRAND.test(k) && !NOT_TOTAL.test(k)) grand.push(vals[0]);
     else if (SUB.test(k)) subs.push(vals[0]);
@@ -113,19 +122,28 @@ export function parseInvoice(text) {
     out.sub = out.vat ? round2(out.total - out.vat) : 0;
   }
   out.date = readDate(lines);
-  // ---- number ----
-  for (const l of lines) {
-    if (/ผู้เสียภาษี|tax\s*id|เลขประจำตัว|โทร|tel|fax|บัญชี|account/i.test(l)) continue;
-    const m = l.match(/(?:เลขที่(?:ใบกำกับ(?:ภาษี)?|เอกสาร)?|invoice\s*no\.?|inv\.?\s*no\.?|doc(?:ument)?\s*no\.?|\bno\.)\s*[:.#]?\s*([A-Za-z]{0,6}[-\/]?\d[A-Za-z0-9\-\/]{2,20})/i);
-    if (m && !/^\d{13}$/.test(m[1])) { out.no = m[1].replace(/[-\/]$/, ''); break; }
-  }
-  // ---- seller: the first company name that is not us ----
-  const self = SELF();
-  for (const l of lines.slice(0, 25)) {
-    if (self.test(l) || /ลูกค้า|ผู้ซื้อ|customer|bill\s*to|sold\s*to|ship\s*to|ชื่อผู้ซื้อ/i.test(l)) continue;
-    if (/บริษัท|บจก|ห้างหุ้นส่วน|หจก|จำกัด|co\.?,?\s*ltd|company|limited|corporation|ร้าน/i.test(compact(l)) || /co\.?,?\s*ltd|limited|corporation/i.test(l)) {
-      out.seller = l.split(/\s{3,}/).find(x => /[A-Za-zก-๙]{3,}/.test(x) && !self.test(x))?.replace(/^(ผู้ขาย|seller|from|จาก)\s*[:.]?\s*/i, '').replace(/\s*(เลขประจำตัว|tax\s*id|โทร|tel|เลขที่|invoice\s*no|no\.).*$/i, '').slice(0, 70).trim() || ''; if (out.seller) break;
+  // ---- number: the figure after "เลขที่ / No." in the same column (the line also holds other columns) ----
+  const NO_LABEL = /(?:เลขที่(?:ใบกำกับ(?:ภาษี)?|เอกสาร|ใบเสร็จ(?:รับเงิน)?)?|invoice\s*no\.?|bill\s*no\.?|doc(?:ument)?\s*no\.?|\bno\b\.?|number)\s*[:.#]?\s*/i;
+  const tok = x => ((x || '').match(/(?:^|\s)([A-Z]{0,4}[ .\-\/]?\d[A-Z0-9\-\/.]{2,24})/i) || [])[1]?.replace(/\s/g, '').replace(/[.\-\/]$/, '');
+  const okNo = x => x && x.replace(/\D/g, '').length >= 3 && !/^\d{13}$/.test(x.replace(/\D/g, '')) && !/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$/.test(x) && !/^0\d{1,2}-\d{3}/.test(x) && !/^\d+\.\d{2}$/.test(x);
+  for (let i = 0; i < lines.length && !out.no; i++) {
+    const segs = lines[i].split(/\s{3,}/);
+    for (let j = 0; j < segs.length && !out.no; j++) {
+      const mm = segs[j].match(NO_LABEL); if (!mm) continue;
+      if (/ผู้เสียภาษี|เลขประจำตัว|tax\s*id|บัญชี|account|โทร|tel|fax|ใบสั่ง|p\/?o\b|s\/?o\b/i.test(segs[j].slice(0, mm.index + mm[0].length + 2)) || /หมู่|ถนน|ซอย|ซ\.|ชั้น|อาคาร|แขวง|ตำบล|road|floor|moo/i.test(thaiFix(segs[j]))) continue;
+      const c = [segs[j].slice(mm.index + mm[0].length), segs[j + 1]].map(tok).find(okNo); if (c) out.no = c;
     }
+  }
+  // ---- seller: the first company name that is not us (the buyer, 2NK, is printed on every invoice too) ----
+  const self = SELF(), CO = /บริษัท|ริษัท|รษัท|บจก|ห้างหุ้นส่วน|หจก|ร้าน|สถานี|co\.?,?\s*ltd|limited|corporation|company/i;
+  for (const l of lines.slice(0, 25)) {
+    if (self.test(l) || /ลูกค้า|ผู้ซื้อ|customer|bill\s*to|sold\s*to|ship\s*to|ขายให้|ส่งที่|ชำระเงินเข้าบัญชี/i.test(l)) continue;
+    const seg = l.split(/\s{3,}/).find(x => CO.test(compact(x)) && !self.test(x)); if (!seg) continue;
+    let name = thaiFix(seg).replace(/^(ผู้ขาย|seller|from|จาก)\s*[:.]?\s*/i, '').replace(/\s*(เลขประจำตัว|tax\s*id|โทร|tel|เลขที่|invoice\s*no|no\.).*$/i, '');
+    const th = name.search(/บริษัท|ริษัท|รษัท|บจก|ห้างหุ้นส่วน|หจก|ร้าน|สถานี/);
+    name = th >= 0 ? name.slice(th).replace(/^ร?ิ?ษัท/, 'บริษัท') : name.replace(/^(?:\S{1,3}\s+)+(?=[A-Z]{2})/, '');
+    out.seller = name.replace(/\(?\s*สำนักงานใหญ่\s*\)?|\(?\s*head\s*office\s*\)?/ig, '').replace(/[^A-Za-zก-๙.)]+$/, '').slice(0, 70).trim();
+    if (out.seller.length >= 4) break; out.seller = '';
   }
   return out;
 }
@@ -176,12 +194,20 @@ export async function readInvoice(file, onProgress) {
     // a scan, a picture, or a PDF whose fonts give garbled Thai: read the pages themselves
     const read = [];
     for (const c of L.toRead) read.push(await ocr(prep(c), onProgress));
-    let t2 = read.join('\n'), q = parseInvoice(t2);
-    if (!(q.isInv && q.total > 0 && q.sure) && L.toRead.length === 1) { // the cleaning can hurt a faint or colour print: also read it as it is
-      const t3 = await ocr(L.toRead[0], onProgress), q3 = parseInvoice(t3);
+    let t2 = read.join('\n'), q = parseInvoice(t2), q3 = null;
+    if (!(q.isInv && q.total > 0 && q.sure && q.date) && L.toRead.length === 1) { // the cleaning can hurt a faint or colour print: also read it as it is
+      const t3 = await ocr(L.toRead[0], onProgress); q3 = parseInvoice(t3);
       if (score(q3) > score(q)) t2 = t3 + '\n' + t2; // keep both readings; the parser takes the labelled total and the sure fields from either
     }
+    if (!(parseInvoice(t2).total > 0 && parseInvoice(t2).sure)) {
+      // the totals box, read on its own: lower half of the last page, right 65%, enlarged. Small print there is what fails most.
+      const c = L.toRead[L.toRead.length - 1], x0 = Math.round(c.width * 0.35), y0 = Math.round(c.height * 0.45), w = c.width - x0, h = Math.round(c.height * 0.52);
+      const z = document.createElement('canvas'), k = Math.min(2.5, 2200 / w); z.width = Math.round(w * k); z.height = Math.round(h * k);
+      const g = z.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, x0, y0, w, h, 0, 0, z.width, z.height);
+      try { t2 += '\n' + await ocr(prep(z), onProgress); } catch { }
+    }
     const p2 = parseInvoice(t2);
+    if (q3) for (const k of ['date', 'no', 'seller']) p2[k] = p2[k] || q3[k]; // what the plain reading found and the cleaned one missed
     if (score(p2) > score(p)) { p = { ...p2, no: p2.no || p.no, seller: p2.seller || p.seller, date: p2.date || p.date }; text = t2; via = 'ocr'; }
     else { p = { ...p, isInv: p.isInv || p2.isInv, no: p.no || p2.no, seller: p.seller || p2.seller, date: p.date || p2.date }; }
   }
@@ -191,7 +217,7 @@ export async function readInvoice(file, onProgress) {
 // ---------- which entry ----------
 const same = (a, b) => Math.abs(a - b) < 0.005;
 export const invOf = t => (t.v || []).filter(x => !x.g); // the first page of each attached invoice
-export function findInvoice(hash) { for (const t of view().list) if ((t.v || []).some(x => x.h === hash)) return t; return null; }
+export function findInvoice(hash) { for (const t of [...view().list, ...invPool()]) if ((t.v || []).some(x => x.h === hash)) return t; return null; }
 // Expense entries whose amount is exactly the invoice total, near its date (an invoice is issued from ~2 weeks before
 // to ~2 months after the payment); the closest first, entries that have no invoice yet before those that do.
 export function invoiceCands(total, date) {
@@ -205,10 +231,10 @@ export function invoiceCands(total, date) {
 export function decideInvoice(inv) {
   if (findInvoice(inv.hash)) return { kind: 'dup', t: findInvoice(inv.hash) };
   const c = invoiceCands(inv.total, inv.date), free = c.filter(x => !x.has);
-  if (!inv.isInv) return { kind: 'ask', why: 'ไม่พบคำว่า “ใบกำกับภาษี” ในเอกสารนี้', c };
-  if (!(inv.total > 0)) return { kind: 'ask', why: 'อ่านยอดรวมในเอกสารไม่ได้', c };
+  if (!inv.isInv) return { kind: 'drop' }; // not a tax invoice (billing note, delivery note, cash bill...): not kept
+  if (!(inv.total > 0)) return { kind: 'hold', why: 'อ่านยอดรวมในเอกสารไม่ได้', c };
+  if (!c.length) return { kind: 'hold', why: 'ไม่พบรายการจ่ายยอด ' + inv.total.toLocaleString('en-US', { minimumFractionDigits: 2 }) + (inv.date ? ' ในช่วงวันที่ของเอกสาร' : ''), c };
   if (!inv.sure) return { kind: 'ask', why: 'ยอดรวมที่อ่านได้ยังไม่แน่ชัด โปรดตรวจ', c };
-  if (!c.length) return { kind: 'ask', why: 'ไม่พบรายการจ่ายที่ยอดตรงกัน' + (inv.date ? ' ในช่วงวันที่ของเอกสาร' : ''), c };
   if (!inv.date) return { kind: 'ask', why: 'อ่านวันที่ในเอกสารไม่ได้', c };
   if (free.length === 1 && c.length === 1 && free[0].dd <= 10) return { kind: 'auto', t: free[0].t };
   if (free.length === 1 && c.length === 1) return { kind: 'ask', why: `รายการที่ยอดตรงห่างจากวันที่ในเอกสาร ${free[0].dd} วัน`, c };

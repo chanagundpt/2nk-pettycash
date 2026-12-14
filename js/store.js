@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1214a';
-import { GH, Conflict, RateLimit } from './github.js?v=1214a';
-import { round2, uid, nz, debounce, today } from './util.js?v=1214a';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1214b';
+import { GH, Conflict, RateLimit } from './github.js?v=1214b';
+import { round2, uid, nz, debounce, today } from './util.js?v=1214b';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -217,6 +217,10 @@ export function delTx(id) { guard(); const t = DB.tx.find(x => x.id === id); if 
 // never touches the balance, on any device.
 export const pool = () => DB.tx.filter(t => t.x === 'p').sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.cr || 0) - (b.cr || 0));
 export function addPool(rec, { d, a, n = '', why = '', c = '', t = 'o' }) { guard(); const now = Date.now(), r = { id: uid('p'), d, o: 0, c, a: round2(a || 0), t, n, s: [rec], r: why, src: 'pool', x: 'p', cr: now, u: now }; DB.tx.push(r); changed([txPath(yearOf(r))]); return r; }
+// Tax invoices that found no entry (no expense with the same amount, or the total could not be read): kept as x:'q'
+// records holding the stored pages, so every device shows them for review. Like the slip pool, they never touch the balance.
+export const invPool = () => DB.tx.filter(t => t.x === 'q').sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.cr || 0) - (b.cr || 0));
+export function addInvPool(v, { d, a, n = '', why = '' }) { guard(); const now = Date.now(), r = { id: uid('q'), d, o: 0, c: '', a: round2(a || 0), t: 'o', n, s: [], v, r: why, src: 'inv', x: 'q', cr: now, u: now }; DB.tx.push(r); changed([txPath(yearOf(r))]); return r; }
 export function setPool(id, patch) { guard(); const t = DB.tx.find(x => x.id === id && x.x === 'p'); if (!t) return; Object.assign(t, patch, { u: Date.now() }); changed([txPath(yearOf(t))]); }
 export function swapOrder(a, b) { guard(); const x = DB.tx.find(t => t.id === a), y = DB.tx.find(t => t.id === b); if (!x || !y) return; const o = x.o; x.o = y.o; y.o = o; if (x.o === y.o) y.o += 0.5; x.u = y.u = Date.now(); changed([txPath(yearOf(x))]); }
 export function putCat(cat) {

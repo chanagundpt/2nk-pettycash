@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214a';
-import { GH } from './github.js?v=1214a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool } from './store.js?v=1214a';
-import { match } from './match.js?v=1214a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214a';
-import { parseWorkbook, applyImport } from './importer.js?v=1214a';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214a';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214b';
+import { GH } from './github.js?v=1214b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214b';
+import { match } from './match.js?v=1214b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214b';
+import { parseWorkbook, applyImport } from './importer.js?v=1214b';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214b';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214b';
 
-import * as storeMod from './store.js?v=1214a';
-import * as viewsMod from './views.js?v=1214a';
-import * as slipMod from './slip.js?v=1214a';
+import * as storeMod from './store.js?v=1214b';
+import * as viewsMod from './views.js?v=1214b';
+import * as slipMod from './slip.js?v=1214b';
 
-import { idbGet, idbSet } from './idb.js?v=1214a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214a';
-import * as animMod from './anim.js?v=1214a';
+import { idbGet, idbSet } from './idb.js?v=1214b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214b';
+import * as animMod from './anim.js?v=1214b';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -359,13 +359,20 @@ async function showInv(id) {
     onDelete: i => { const cur = view().byId.get(id), g = grp(cur.v[i]); putTx({ id, v: cur.v.filter(x => grp(x) !== g) }); toast('เอาใบกำกับภาษีออกจากรายการนี้แล้ว'); flush(); },
   });
 }
-async function invAttach(t, inv, total = inv.total) {
+// Store a read document's pages; the first page's record carries what was read.
+async function invRecs(inv, month, total = inv.total) {
   const recs = [];
   for (let k = 0; k < inv.pages.length; k++) {
-    const id = k ? inv.id + '-' + (k + 1) : inv.id, p = await addSlipBlob(id, inv.pages[k], ym(t.d));
+    const id = k ? inv.id + '-' + (k + 1) : inv.id, p = await addSlipBlob(id, inv.pages[k], month);
     recs.push(k ? { id, p, g: inv.id } : { id, p, h: inv.hash, amt: total || 0, ...(inv.no ? { no: inv.no } : {}), ...(inv.date ? { dt: inv.date } : {}), ...(inv.seller ? { sel: inv.seller } : {}) });
   }
-  const cur = view().byId.get(t.id); putTx({ id: t.id, v: [...(cur.v || []), ...recs] });
+  return recs;
+}
+async function invAttach(t, inv, total = inv.total) { const recs = await invRecs(inv, ym(t.d), total), cur = view().byId.get(t.id); putTx({ id: t.id, v: [...(cur.v || []), ...recs] }); }
+// A tax invoice with no entry to go to waits in "ใบกำกับรอตรวจสอบ" (seen on every device) instead of being lost.
+async function invHold(inv, why, total = inv.total) {
+  const d = inv.date || today(), recs = await invRecs(inv, ym(d), total);
+  addInvPool(recs, { d, a: total || 0, n: [inv.seller, inv.no ? 'เลขที่ ' + inv.no : ''].filter(Boolean).join(' · '), why });
 }
 let invTarget = null, invRun = Promise.resolve();
 function pickInv(id = null) { if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว'); invTarget = id; const el = $('#pick-inv'); el.value = ''; el.click(); }
@@ -374,54 +381,77 @@ function handleInvoiceFiles(files) {
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   return (invRun = invRun.then(() => readInvoices(files)).catch(fail));
 }
-// Read every file (a few at a time), attach the sure ones on the spot, then ask about the rest one by one.
+// Read every file (a few at a time). Then: not a tax invoice -> left out; sure and one entry -> attached;
+// no entry with that amount -> kept for review; several possible entries or a doubtful reading -> asked one by one.
 async function readInvoices(files) {
   const got = [], queue = [...files]; let done = 0;
   const tick = () => toast(`กำลังอ่านใบกำกับภาษี ${done} จาก ${files.length}…`, 120000); tick();
   await Promise.all(Array.from({ length: Math.min(readerCount(), files.length) }, async () => {
     while (queue.length) { const f = queue.shift(); try { got.push(await readInvoice(f)); } catch (e) { console.error(e); toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + (e.message || e), 5000); } done++; tick(); }
   }));
-  let auto = 0, dup = 0, asked = 0, saved = 0; const asks = [];
-  for (const inv of got) { const d = decideInvoice(inv); if (d.kind === 'dup') dup++; else if (d.kind === 'auto') { await invAttach(d.t, inv); auto++; } else asks.push(inv); }
-  if (auto) { flush(); render(); }
+  const n = { auto: 0, dup: 0, held: 0, saved: 0 }, dropped = [], asks = [];
+  const settle = async (inv, d) => {
+    if (d.kind === 'dup') n.dup++; else if (d.kind === 'drop') dropped.push(inv.name);
+    else if (d.kind === 'auto') { await invAttach(d.t, inv); n.auto++; } else if (d.kind === 'hold') { await invHold(inv, d.why); n.held++; } else return false;
+    return true;
+  };
+  for (const inv of got) if (!(await settle(inv, decideInvoice(inv)))) asks.push(inv);
+  if (n.auto + n.held) { flush(); render(); }
   $('#toast').hidden = true;
-  for (const inv of asks) { const d = decideInvoice(inv); if (d.kind === 'dup') { dup++; continue; } if (await invAsk(inv, d.why, ++asked, asks.length)) saved++; }
-  if (saved) flush();
+  for (let i = 0; i < asks.length; i++) {
+    const inv = asks[i], d = decideInvoice(inv); if (await settle(inv, d)) continue; // an earlier answer may have settled it
+    const r = await invAsk(inv, d.why, i + 1, asks.length);
+    if (r.t) { await invAttach(r.t, inv, r.total); n.saved++; } else { await invHold(inv, d.why, r.total); n.held++; }
+  }
+  if (asks.length) { flush(); render(); }
   got.forEach(inv => inv.urls.forEach(u => URL.revokeObjectURL(u)));
-  const msg = [auto + saved ? `แนบใบกำกับภาษีแล้ว ${auto + saved} ใบ` : '', asks.length - saved ? `ข้าม ${asks.length - saved} ใบ` : '', dup ? `เคยแนบแล้ว ${dup} ใบ` : ''].filter(Boolean).join(' · ');
-  if (msg) toast(msg, 6000);
+  const msg = [n.auto + n.saved ? `แนบใบกำกับภาษีแล้ว ${n.auto + n.saved} ใบ` : '', n.held ? `รอตรวจสอบ ${n.held} ใบ` : '', dropped.length ? `คัดออก ${dropped.length} ใบ (ไม่ใช่ใบกำกับภาษี: ${dropped.slice(0, 3).join(', ')}${dropped.length > 3 ? ' …' : ''})` : '', n.dup ? `เคยแนบแล้ว ${n.dup} ใบ` : ''].filter(Boolean).join(' · ');
+  if (msg) toast(msg, 9000);
 }
 // One document the system is not sure about: show what was read and the entries with the same amount; the user picks.
-function invAsk(inv, why, i, n) {
+// Resolves {t, total} with the chosen entry, or {t: null, total} when kept for later.
+function invAsk(inv, why, i, n, keepLabel = 'เก็บไว้ตรวจทีหลัง') {
   return new Promise(res => {
     let total = inv.total > 0 ? inv.total : 0, done = false;
     const list = () => { const c = invoiceCands(total, inv.date); return c.length ? c.map(x => `<label class="cand"><input type="radio" name="iv" value="${x.t.id}" ${c.length === 1 && !x.has ? 'checked' : ''}><div><b>${dL(x.t.d)} · ${esc(catName(x.t.c))} · ${f2(x.t.a)}</b> <span class="chip ok">ยอดตรง</span>${inv.date && x.dd ? ` <span class="chip ${x.dd > 10 ? 'warn' : 'mute'}">ห่าง ${x.dd} วัน</span>` : ''}${x.has ? ' <span class="chip warn">มีใบกำกับแล้ว</span>' : ''}
       <div class="note">${[esc(x.t.n || ''), (x.t.s || []).length ? 'มีสลิป ' + x.t.s.length + ' ใบ' : 'ยังไม่มีสลิป'].filter(Boolean).join(' · ')}</div></div></label>`).join('')
       : `<div class="empty" style="padding:12px 0">${total > 0 ? `ไม่มีรายการจ่ายยอด ${f2(total)} ${inv.date ? 'ในช่วงวันที่ของเอกสาร' : 'ใน 6 เดือนที่ผ่านมา'} · ถ้ายอดที่อ่านได้ผิด แก้ในช่องด้านบน` : 'กรอกยอดรวมของเอกสารเพื่อหารายการ'}</div>`; };
-    const kind = inv.isInv ? (inv.short ? 'ใบกำกับภาษีอย่างย่อ' : 'ใบกำกับภาษี') : 'ไม่พบคำว่าใบกำกับภาษี';
     openModal(`<h2>${ic('doc')} ใบกำกับภาษีนี้เป็นของรายการไหน${n > 1 ? ` <span class="sub" style="font-weight:400">(${i} จาก ${n})</span>` : ''}</h2>
      <div class="alert warn">${ic('warn')}<div><b>${esc(why)}</b></div></div>
      <div class="row" style="align-items:flex-start;flex-wrap:nowrap">${inv.urls[0] ? `<img src="${inv.urls[0]}" alt="ใบกำกับภาษี" style="width:clamp(84px,26vw,130px);flex:none;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#fff" data-m="zoom">` : ''}
-      <div class="kv" style="flex:1;grid-template-columns:auto 1fr;min-width:0"><span>ไฟล์</span><b style="overflow-wrap:anywhere">${esc(inv.name)}</b><span>ประเภท</span><b>${kind}</b><span>เลขที่</span><b>${esc(inv.no || '-')}</b><span>วันที่</span><b>${inv.date ? dL(inv.date) : 'อ่านไม่ได้'}</b><span>ผู้ขาย</span><b>${esc(inv.seller || '-')}</b>${inv.vat ? `<span>ภาษีมูลค่าเพิ่ม</span><b class="num">${f2(inv.vat)}</b>` : ''}</div></div>
+      <div class="kv" style="flex:1;grid-template-columns:auto 1fr;min-width:0">${inv.name ? `<span>ไฟล์</span><b style="overflow-wrap:anywhere">${esc(inv.name)}</b>` : ''}<span>ประเภท</span><b>${inv.short ? 'ใบกำกับภาษีอย่างย่อ' : 'ใบกำกับภาษี'}</b><span>เลขที่</span><b>${esc(inv.no || '-')}</b><span>วันที่</span><b>${inv.date ? dL(inv.date) : 'อ่านไม่ได้'}</b><span>ผู้ขาย</span><b>${esc(inv.seller || '-')}</b>${inv.vat ? `<span>ภาษีมูลค่าเพิ่ม</span><b class="num">${f2(inv.vat)}</b>` : ''}</div></div>
      <label style="display:block;margin-top:10px">ยอดรวมทั้งสิ้นในเอกสาร<input class="field num" id="iv-amt" inputmode="decimal" value="${total ? total.toFixed(2) : ''}"></label>
      <div class="note">ถ้าระบบอ่านยอดผิด แก้ตัวเลขได้ รายการด้านล่างจะเปลี่ยนตาม</div>
      <div class="sub" style="margin:10px 0 6px">รายการจ่ายที่ยอดตรงกัน (ใกล้วันที่ในเอกสารอยู่บนสุด)</div>
      <div class="form" id="iv-list" style="max-height:34vh;overflow:auto;flex:none">${list()}</div>
-     <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">ข้ามใบนี้</button><button class="btn pri" data-m="ok" data-w>แนบกับรายการที่เลือก</button></div>`, {
+     <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end"><button class="btn" data-m="close">${keepLabel}</button><button class="btn pri" data-m="ok" data-w>แนบกับรายการที่เลือก</button></div>`, {
       noFocus: true,
       acts: {
         zoom() { viewer(inv.urls.map((url, k) => ({ url, cap: inv.urls.length > 1 ? `หน้า ${k + 1} จาก ${inv.urls.length}` : '' })), 0, { alt: 'ใบกำกับภาษี', file: 'tax-invoice' }); },
-        async ok() {
+        ok() {
           const pick = $('input[name=iv]:checked', layer), err = m => { $('#m-err').textContent = m; };
-          if (!pick) return err('เลือกรายการก่อน หรือกด “ข้ามใบนี้”'); const t = view().byId.get(pick.value); if (!t) return err('ไม่พบรายการนี้แล้ว');
+          if (!pick) return err(`เลือกรายการก่อน หรือกด “${keepLabel}”`); const t = view().byId.get(pick.value); if (!t) return err('ไม่พบรายการนี้แล้ว');
           if (!sameAmt(t.a, total)) return err('ยอดต้องตรงกับรายการ');
-          done = true; closeModal(); await invAttach(t, inv, total); res(true);
+          done = true; closeModal(); res({ t, total });
         },
       },
       onInput(el) { if (el.id === 'iv-amt') { const v = parseAmount(el.value); total = v > 0 ? v : 0; $('#iv-list').innerHTML = list(); } },
-      onClose() { if (!done) res(false); },
+      onClose() { if (!done) res({ t: null, total }); },
     }, true);
   });
+}
+// A held invoice, from the review card: choose its entry now (an entry with that amount may have been added since).
+async function invPoolPick(pid) {
+  const p = invPool().find(x => x.id === pid); if (!p) return; const head = p.v.find(r => !r.g) || p.v[0];
+  const urls = await Promise.all(p.v.map(r => slipUrl(r).catch(() => '')));
+  const r = await invAsk({ urls: urls.filter(Boolean), total: p.a, date: head.dt || '', no: head.no, seller: head.sel, vat: 0 }, p.r || 'รอตรวจสอบ', 1, 1, 'ปิด');
+  if (!r.t) return; const cur = view().byId.get(r.t.id);
+  putTx({ id: cur.id, v: [...(cur.v || []), ...p.v.map(x => x.g ? x : { ...x, amt: r.total })] }); delTx(p.id); toast('แนบใบกำกับภาษีกับรายการแล้ว'); flush();
+}
+async function invPoolView(pid) {
+  const p = invPool().find(x => x.id === pid); if (!p) return; const head = p.v.find(r => !r.g) || p.v[0];
+  const urls = await Promise.all(p.v.map(r => slipUrl(r).catch(() => '')));
+  viewer(p.v.map((r, k) => ({ url: urls[k], cap: invCap(head, k, p.v.length) })), 0, { alt: 'ใบกำกับภาษี', file: 'tax-invoice', delLabel: 'ลบใบนี้ทิ้ง', onDelete: () => { delTx(p.id); toast('ลบใบกำกับที่รอตรวจสอบแล้ว'); flush(); } });
 }
 // From one entry's own buttons: the user already chose the entry, so only a doubt about the document is asked.
 async function invAttachFiles(id, files) {
@@ -889,7 +919,7 @@ const ACT = {
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
   slipview(el) { showSlips(el.dataset.v).catch(fail); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
-  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'pick-inv'() { pickInv(); return false; },
+  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'invq-pick'(el) { invPoolPick(el.dataset.v).catch(fail); return false; }, 'invq-view'(el) { invPoolView(el.dataset.v).catch(fail); return false; }, 'pick-inv'() { pickInv(); return false; },
   'pool-pick'(el) { poolModal(el.dataset.v).catch(fail); return false; }, 'pool-more'() { S.poolShow = (S.poolShow || 20) + 60; },
   zoom(el) { viewer([el.dataset.v]); return false; },
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
