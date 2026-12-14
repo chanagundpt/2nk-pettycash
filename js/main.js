@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214e';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214e';
-import { GH } from './github.js?v=1214e';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214e';
-import { match } from './match.js?v=1214e';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214e';
-import { parseWorkbook, applyImport } from './importer.js?v=1214e';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214e';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214e';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214e';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214f';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214f';
+import { GH } from './github.js?v=1214f';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214f';
+import { match } from './match.js?v=1214f';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214f';
+import { parseWorkbook, applyImport } from './importer.js?v=1214f';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214f';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214f';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214f';
 
-import * as storeMod from './store.js?v=1214e';
-import * as viewsMod from './views.js?v=1214e';
-import * as slipMod from './slip.js?v=1214e';
+import * as storeMod from './store.js?v=1214f';
+import * as viewsMod from './views.js?v=1214f';
+import * as slipMod from './slip.js?v=1214f';
 
-import { idbGet, idbSet } from './idb.js?v=1214e';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214e';
-import * as animMod from './anim.js?v=1214e';
+import { idbGet, idbSet } from './idb.js?v=1214f';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214f';
+import * as animMod from './anim.js?v=1214f';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -403,16 +403,19 @@ async function readInvoices(files) {
   $('#toast').hidden = true;
   for (let i = 0; i < asks.length; i++) {
     const inv = asks[i], d = decideInvoice(inv); if (await settle(inv, d)) continue; // an earlier answer may have settled it
+    await modalFree();
     const r = await invAsk(inv, d.why, i + 1, asks.length); invEdit(inv, r);
     if (r.t) { await invAttach(r.t, inv, r.total); n.saved++; log.push({ name: inv.name, k: 'ok', msg: 'แนบกับ ' + at(r.t) + ' · ' + who(inv) }); } else { await invHold(inv, d.why, r.total); n.held++; log.push({ name: inv.name, k: 'held', msg: esc(d.why) + ' · ' + who(inv) }); }
   }
   if (asks.length) { flush(); render(); }
   const kept = new Set(log.filter(x => x.k === 'drop').map(x => x.inv));
   got.forEach(inv => { if (!kept.has(inv)) inv.urls.forEach(u => URL.revokeObjectURL(u)); });
-  invReport(log);
+  await modalFree(); invReport(log);
   const msg = [n.auto + n.saved ? `แนบใบกำกับภาษีแล้ว ${n.auto + n.saved} ใบ` : '', n.held ? `รอตรวจสอบ ${n.held} ใบ` : '', dropped.length ? `คัดออก ${dropped.length} ใบ (ไม่ใช่ใบกำกับภาษี: ${dropped.slice(0, 3).join(', ')}${dropped.length > 3 ? ' …' : ''})` : '', n.dup ? `เคยแนบแล้ว ${n.dup} ใบ` : ''].filter(Boolean).join(' · ');
   if (msg) toast(msg, 9000);
 }
+// Slips and invoices can be uploaded together: an invoice dialog waits until the slips' own dialog is closed.
+const modalFree = () => new Promise(res => { const t = () => (M || $('.viewer') ? setTimeout(t, 400) : res()); t(); });
 // Every file of an upload and what happened to it, so none goes missing unseen. A document left out as "not a tax
 // invoice" can still be kept for review from here (the reader may have missed its title).
 function invReport(log) {
