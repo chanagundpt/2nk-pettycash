@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1214b';
-import { match } from './match.js?v=1214b';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1214b';
+import { DB, view, revision } from './store.js?v=1214c';
+import { match } from './match.js?v=1214c';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1214c';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -32,7 +32,7 @@ function release(h) {
   if (next) return next(h);
   h.busy = false; if (POOL.every(x => !x.busy)) { clearTimeout(stopT); stopT = setTimeout(stopReader, 90000); } // keep warm for the next batch
 }
-export async function stopReader() { clearTimeout(stopT); if (POOL.some(x => x.busy)) return; for (const h of POOL.splice(0)) { try { await h.w?.terminate(); } catch { } } const t = thaiW; thaiW = null; try { (await t)?.terminate(); } catch { } }
+export async function stopReader() { clearTimeout(stopT); if (POOL.some(x => x.busy)) return; for (const h of POOL.splice(0)) { try { await h.w?.terminate(); } catch { } } const t = thaiW, l = latinW; thaiW = latinW = null; for (const x of [t, l]) try { (await x)?.terminate(); } catch { } }
 // A Thai-only reader, for a second look at a memo the mixed Thai+English reader got wrong. On small slip images the
 // mixed reader sometimes turns Thai into English look-alikes ("ตีกลับ" -> "ANAL", "อฟ" -> "an"); Thai-only cannot.
 // It is only asked when the first reading names no known category, so English memos (FDA, The Mall) never reach it.
@@ -43,6 +43,16 @@ function thaiReader() {
   return thaiW;
 }
 export async function readMemoThai(canvas) { const run = thaiQ.then(async () => readMemoAgain(canvas, { w: await thaiReader() })); thaiQ = run.catch(() => {}); return run; } // one at a time
+// An English-only reader set to one line of capitals and digits: a document number cut out of the page.
+let latinW = null, latinQ = Promise.resolve();
+function latinReader() {
+  if (!latinW) latinW = (async () => { await loadScript(V + 'tesseract/tesseract.min.js'); const base = new URL(V + 'tesseract/', location.href).href;
+    const w = await window.Tesseract.createWorker(['eng'], 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true });
+    await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.', tessedit_pageseg_mode: '7' }); return w; })().catch(e => { latinW = null; throw e; });
+  return latinW;
+}
+export async function readCode(canvas) { const run = latinQ.then(async () => { const { data } = await (await latinReader()).recognize(canvas); return data.text || ''; }); latinQ = run.catch(() => {}); return run; }
+export async function readThai(canvas) { const run = thaiQ.then(async () => { const { data } = await (await thaiReader()).recognize(canvas); return data.text || ''; }); thaiQ = run.catch(() => {}); return run; } // a Thai-only look at one cropped line
 export async function readSlipText(canvas, onProgress, h) {
   h.onProgress = onProgress; const { data } = await h.w.recognize(canvas);
   return data.text || '';
