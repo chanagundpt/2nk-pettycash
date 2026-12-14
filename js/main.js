@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214g';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214g';
-import { GH } from './github.js?v=1214g';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214g';
-import { match } from './match.js?v=1214g';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214g';
-import { parseWorkbook, applyImport } from './importer.js?v=1214g';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214g';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214g';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214g';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214h';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214h';
+import { GH } from './github.js?v=1214h';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214h';
+import { match } from './match.js?v=1214h';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214h';
+import { parseWorkbook, applyImport } from './importer.js?v=1214h';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214h';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214h';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214h';
 
-import * as storeMod from './store.js?v=1214g';
-import * as viewsMod from './views.js?v=1214g';
-import * as slipMod from './slip.js?v=1214g';
+import * as storeMod from './store.js?v=1214h';
+import * as viewsMod from './views.js?v=1214h';
+import * as slipMod from './slip.js?v=1214h';
 
-import { idbGet, idbSet } from './idb.js?v=1214g';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214g';
-import * as animMod from './anim.js?v=1214g';
+import { idbGet, idbSet } from './idb.js?v=1214h';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214h';
+import * as animMod from './anim.js?v=1214h';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -1085,6 +1085,17 @@ async function checkBuild() {
     }
   } catch { }
 }
+// From Settings: look for a newer build now and, if there is one, switch to it straight away (no pop-up to wait for).
+async function updateNow(el) {
+  if (el) { el.disabled = true; el.lastChild.textContent = 'กำลังตรวจ…'; }
+  try {
+    const r = await fetch('./version.json?' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); const v = (await r.json()).build;
+    if (v && v !== BUILD && BUILD !== 'dev') { toast('พบเวอร์ชัน ' + v + ' กำลังอัปเดต…', 8000); try { await flush(); } catch { } location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash); return; }
+    toast('ใช้เวอร์ชันล่าสุดอยู่แล้ว (' + BUILD + ')');
+  } catch (e) { toast('ตรวจเวอร์ชันไม่สำเร็จ: ' + (e.message || e) + ' ลองใหม่อีกครั้ง', 5000); }
+  if (el && el.isConnected) { el.disabled = false; el.lastChild.textContent = 'อัปเดตตอนนี้'; }
+}
+ACT['upd-check'] = el => { updateNow(el); return false; };
 setInterval(checkBuild, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
 window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod, anim: animMod }; // build id, visible from the console when reporting a problem
 boot().then(checkBuild).catch(fail);
