@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214d';
-import { invoiceCands } from './invoice.js?v=1214d';
-import { match, level } from './match.js?v=1214d';
-import { isClosed, beforeImport } from './slip.js?v=1214d';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214d';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214d';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214e';
+import { invoiceCands } from './invoice.js?v=1214e';
+import { match, level } from './match.js?v=1214e';
+import { isClosed, beforeImport } from './slip.js?v=1214e';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214e';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214e';
 
 const now = today();
 export const S = {
@@ -196,7 +196,7 @@ function invPoolCard() {
   const wait = invPool(); if (!wait.length) return '';
   return `<div class="card" style="border-color:var(--warn)"><div class="head"><div><h2>${ic('doc')} ใบกำกับภาษีรอตรวจสอบ ${wait.length} ใบ</h2><div class="sub">เป็นใบกำกับภาษี แต่ยังไม่พบรายการจ่ายที่ยอดตรงกัน หรืออ่านยอดไม่ได้ เก็บรูปไว้ในระบบแล้ว ไม่มีผลต่อยอดคงเหลือ</div></div></div>
    ${wait.slice(0, 60).map(p => { const hit = p.a > 0 && invoiceCands(p.a, (p.v.find(r => !r.g) || {}).dt || '').length; return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${dS(p.d)} · <span class="num">${p.a > 0 ? f2(p.a) : 'อ่านยอดไม่ได้'}</span></b>${p.n ? ' · ' + esc(p.n) : ''}${hit ? ' <span class="chip ok">มีรายการยอดตรงแล้ว</span>' : ''}${p.r ? `<div class="note">${esc(p.r)}</div>` : ''}</div>
-     <div class="row" style="flex-wrap:nowrap;flex:none"><button class="btn sm" data-act="invq-view" data-v="${p.id}">ดู</button><button class="btn sm ${hit ? 'pri' : ''}" data-act="invq-pick" data-v="${p.id}" data-w>จับคู่</button></div></div>`; }).join('')}</div>`;
+     <div class="row" style="flex-wrap:nowrap;flex:none"><button class="btn sm" data-act="invq-view" data-v="${p.id}">ดู</button><button class="btn sm" style="color:var(--bad)" data-act="invq-del" data-v="${p.id}" data-w aria-label="ลบใบกำกับใบนี้">${ic('x')}ลบ</button><button class="btn sm ${hit ? 'pri' : ''}" data-act="invq-pick" data-v="${p.id}" data-w>จับคู่</button></div></div>`; }).join('')}</div>`;
 }
 // What the last batch did on its own: every entry it saved, so a wrong one is one tap away.
 function autoCard() {

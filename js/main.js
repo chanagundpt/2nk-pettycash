@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214d';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214d';
-import { GH } from './github.js?v=1214d';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214d';
-import { match } from './match.js?v=1214d';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214d';
-import { parseWorkbook, applyImport } from './importer.js?v=1214d';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214d';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214d';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214d';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214e';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214e';
+import { GH } from './github.js?v=1214e';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214e';
+import { match } from './match.js?v=1214e';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214e';
+import { parseWorkbook, applyImport } from './importer.js?v=1214e';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214e';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214e';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214e';
 
-import * as storeMod from './store.js?v=1214d';
-import * as viewsMod from './views.js?v=1214d';
-import * as slipMod from './slip.js?v=1214d';
+import * as storeMod from './store.js?v=1214e';
+import * as viewsMod from './views.js?v=1214e';
+import * as slipMod from './slip.js?v=1214e';
 
-import { idbGet, idbSet } from './idb.js?v=1214d';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214d';
-import * as animMod from './anim.js?v=1214d';
+import { idbGet, idbSet } from './idb.js?v=1214e';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214e';
+import * as animMod from './anim.js?v=1214e';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -475,6 +475,13 @@ async function invPoolPick(pid) {
   if (!r.t) { if (r.no !== (head.no || '') || r.sc) putTx({ id: p.id, v: p.v.map(x => x.g ? x : fix(x)), n: [r.seller, r.no ? 'เลขที่ ' + r.no : ''].filter(Boolean).join(' · ') }); return; } // what was typed is kept even when closed
   const cur = view().byId.get(r.t.id);
   putTx({ id: cur.id, v: [...(cur.v || []), ...p.v.map(x => x.g ? x : fix(x))] }); delTx(p.id); toast('แนบใบกำกับภาษีกับรายการแล้ว'); flush();
+}
+// Delete a held invoice straight from its row (one confirm, no need to open it first).
+async function invPoolDel(pid) {
+  if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
+  const p = invPool().find(x => x.id === pid); if (!p) return;
+  if (!(await confirmModal(`${ic('warn')} ลบใบกำกับภาษีที่รอตรวจสอบ`, `${dL(p.d)} · ${f2(p.a)}${p.n ? ' · ' + esc(p.n) : ''}<br><br>รูปของใบนี้จะถูกลบออกจากระบบ ไม่มีผลกับรายการรับ-จ่ายและยอดคงเหลือ`, 'ลบ'))) return;
+  delTx(p.id); toast('ลบใบกำกับที่รอตรวจสอบแล้ว'); flush(); render();
 }
 async function invPoolView(pid) {
   const p = invPool().find(x => x.id === pid); if (!p) return; const head = p.v.find(r => !r.g) || p.v[0];
@@ -947,7 +954,7 @@ const ACT = {
   vnav(el) { const real = view().cycles.filter(c => !c.pre), i = real.findIndex(c => c.no === S.cyc) + +el.dataset.v; if (real[i]) { S.cyc = real[i].no; const sc = $('#vpop .vscroll'); if (sc) sc.scrollTop = 0; } },
   manual() { txModal(null); return false; }, edit(el) { txModal(el.dataset.v); return false; },
   slipview(el) { showSlips(el.dataset.v).catch(fail); return false; }, slipadd(el) { attachTo(el.dataset.v); return false; },
-  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'invq-pick'(el) { invPoolPick(el.dataset.v).catch(fail); return false; }, 'invq-view'(el) { invPoolView(el.dataset.v).catch(fail); return false; }, 'pick-inv'(el) { pickInv(el.dataset.v || null); return false; },
+  invview(el) { showInv(el.dataset.v).catch(fail); return false; }, 'invq-pick'(el) { invPoolPick(el.dataset.v).catch(fail); return false; }, 'invq-view'(el) { invPoolView(el.dataset.v).catch(fail); return false; }, 'invq-del'(el) { invPoolDel(el.dataset.v).catch(fail); return false; }, 'pick-inv'(el) { pickInv(el.dataset.v || null); return false; },
   'pool-pick'(el) { poolModal(el.dataset.v).catch(fail); return false; }, 'pool-more'() { S.poolShow = (S.poolShow || 20) + 60; },
   zoom(el) { viewer([el.dataset.v]); return false; },
   'pick-slips'() { const el = $('#pick-slips'); el.value = ''; el.click(); return false; },
