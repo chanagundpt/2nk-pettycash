@@ -1,22 +1,22 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214h';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214h';
-import { GH } from './github.js?v=1214h';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214h';
-import { match } from './match.js?v=1214h';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214h';
-import { parseWorkbook, applyImport } from './importer.js?v=1214h';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214h';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214h';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214h';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214i';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214i';
+import { GH } from './github.js?v=1214i';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214i';
+import { match } from './match.js?v=1214i';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214i';
+import { parseWorkbook, applyImport } from './importer.js?v=1214i';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214i';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214i';
+import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214i';
 
-import * as storeMod from './store.js?v=1214h';
-import * as viewsMod from './views.js?v=1214h';
-import * as slipMod from './slip.js?v=1214h';
+import * as storeMod from './store.js?v=1214i';
+import * as viewsMod from './views.js?v=1214i';
+import * as slipMod from './slip.js?v=1214i';
 
-import { idbGet, idbSet } from './idb.js?v=1214h';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214h';
-import * as animMod from './anim.js?v=1214h';
+import { idbGet, idbSet } from './idb.js?v=1214i';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214i';
+import * as animMod from './anim.js?v=1214i';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -35,23 +35,49 @@ function openModal(html, handlers = {}, wide = false) {
 function closeModal() { const m = M; M = null; layer.innerHTML = ''; m?.onClose?.(); }
 function applyMode(m) { if (m === undefined) m = ls.get('pc.mode', 'auto'); else ls.set('pc.mode', m); if (m === 'auto') delete document.documentElement.dataset.mode; else document.documentElement.dataset.mode = m; }
 // Full-screen slip viewer. items: urls, or {url, cap} with a caption (which slip, its time, amount and memo).
+// − / + zoom the picture; while zoomed in, hold and drag (mouse or finger) to move to the part to read.
+const ZOOMS = [1, 1.5, 2, 3, 4, 6];
 function viewer(items, i = 0, opts = {}) {
   items = items.map(x => typeof x === 'string' ? { url: x } : x);
   const el = document.createElement('div'); el.className = 'viewer';
+  let z = 0, tx = 0, ty = 0, drag = null;
+  const stage = () => $('.vstage', el), img = () => $('.vstage img', el);
+  const place = (anim) => {
+    const s = stage(), im = img(); if (!s || !im) return; const k = ZOOMS[z];
+    const W = s.clientWidth, H = s.clientHeight, f = im.naturalWidth ? Math.min(W / im.naturalWidth, H / im.naturalHeight) : 1; // drawn size inside the stage
+    const cw = im.naturalWidth ? im.naturalWidth * f : W, ch = im.naturalHeight ? im.naturalHeight * f : H;
+    const mx = Math.max(0, cw * k - W) / 2, my = Math.max(0, ch * k - H) / 2; // the picture's edge never leaves the screen's edge
+    tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty));
+    im.classList.toggle('anim', !!anim); im.style.transform = k > 1 ? `translate(${tx}px,${ty}px) scale(${k})` : '';
+    s.classList.toggle('zoomed', k > 1);
+    $('[data-zl]', el).textContent = Math.round(k * 100) + '%';
+    $('[data-z="-1"]', el).disabled = z === 0; $('[data-z="1"]', el).disabled = z === ZOOMS.length - 1;
+  };
+  const zoomTo = n => { n = Math.max(0, Math.min(ZOOMS.length - 1, n)); if (n === z) return; const r = ZOOMS[n] / ZOOMS[z]; tx *= r; ty *= r; z = n; place(true); };
   const draw = () => {
-    const it = items[i];
-    el.innerHTML = `${it.url ? `<img src="${it.url}" alt="${opts.alt || 'สลิป'}">` : '<div class="vcap">ยังโหลดรูปนี้ไม่ได้ (อาจยังส่งมาไม่ถึงจากอีกเครื่อง)</div>'}${it.cap ? `<div class="vcap">${it.cap}</div>` : ''}
-     <div class="row">${items.length > 1 ? `<button class="btn sm" data-v="-1" aria-label="ก่อนหน้า">${ic('l')}</button><span>${i + 1} / ${items.length}</span><button class="btn sm" data-v="1" aria-label="ถัดไป">${ic('r')}</button>` : ''}${it.url ? `<a class="btn sm" href="${it.url}" download="${opts.file || 'slip'}-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>` : ''}${opts.onAdd && !perm.readOnly ? `<button class="btn sm" data-add>${ic('plus')}${opts.addLabel || 'แนบสลิปเพิ่ม'}</button>` : ''}${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>${opts.delLabel || 'ลบสลิปนี้'}</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`;
+    const it = items[i]; z = 0; tx = ty = 0;
+    el.innerHTML = `${it.url ? `<div class="vstage"><img src="${it.url}" alt="${opts.alt || 'สลิป'}" draggable="false"></div>` : '<div class="vcap">ยังโหลดรูปนี้ไม่ได้ (อาจยังส่งมาไม่ถึงจากอีกเครื่อง)</div>'}${it.cap ? `<div class="vcap">${it.cap}</div>` : ''}
+     <div class="row">${it.url ? `<span class="vz"><button class="btn sm" data-z="-1" aria-label="ซูมออก">${ic('minus')}</button><button class="btn sm ghost" data-zl aria-label="กลับขนาดเดิม">100%</button><button class="btn sm" data-z="1" aria-label="ซูมเข้า">${ic('plus')}</button></span>` : ''}${items.length > 1 ? `<button class="btn sm" data-v="-1" aria-label="ก่อนหน้า">${ic('l')}</button><span>${i + 1} / ${items.length}</span><button class="btn sm" data-v="1" aria-label="ถัดไป">${ic('r')}</button>` : ''}${it.url ? `<a class="btn sm" href="${it.url}" download="${opts.file || 'slip'}-${i + 1}.jpg">${ic('dl')}ดาวน์โหลด</a>` : ''}${opts.onAdd && !perm.readOnly ? `<button class="btn sm" data-add>${ic('plus')}${opts.addLabel || 'แนบสลิปเพิ่ม'}</button>` : ''}${opts.onDelete && !perm.readOnly ? `<button class="btn sm" data-del>${opts.delLabel || 'ลบสลิปนี้'}</button>` : ''}<button class="btn sm" data-x>${ic('x')}ปิด</button></div>`;
+    if (it.url) place(false);
   };
   draw(); let armed = false;
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (e.target.closest('a')) return;
-    if (!b) { if (e.target === el) el.remove(); return; }
-    if (b.dataset.v) { i = (i + +b.dataset.v + items.length) % items.length; armed = false; draw(); }
+    if (!b) { if (e.target === el || (e.target.classList.contains('vstage') && z === 0)) el.remove(); return; }
+    if (b.dataset.z) zoomTo(z + +b.dataset.z);
+    else if (b.hasAttribute('data-zl')) { tx = ty = 0; z = 0; place(true); }
+    else if (b.dataset.v) { i = (i + +b.dataset.v + items.length) % items.length; armed = false; draw(); }
     else if (b.hasAttribute('data-add')) { el.remove(); opts.onAdd(); }
     else if (b.hasAttribute('data-del')) { if (!armed) { armed = true; b.textContent = 'กดอีกครั้งเพื่อยืนยัน'; b.classList.add('bad'); } else { opts.onDelete(i); el.remove(); } }
     else el.remove();
   });
+  el.addEventListener('pointerdown', e => {
+    const s = e.target.closest('.vstage'); if (!s || z === 0 || e.button) return;
+    e.preventDefault(); s.setPointerCapture(e.pointerId); drag = { x: e.clientX - tx, y: e.clientY - ty, id: e.pointerId }; s.classList.add('grab');
+  });
+  el.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; tx = e.clientX - drag.x; ty = e.clientY - drag.y; place(false); });
+  const end = e => { if (!drag || e.pointerId !== drag.id) return; drag = null; stage()?.classList.remove('grab'); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   document.body.appendChild(el);
 }
 const confirmModal = (title, body, ok = 'ยืนยัน') => new Promise(res => {
