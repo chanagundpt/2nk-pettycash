@@ -1,8 +1,8 @@
 // Tax invoices (ใบกำกับภาษี): file (photo or PDF) -> pages + text -> fields -> which entry it belongs to.
 // A PDF that carries its own text is read straight from it (instant, exact); a scan or photo is read by the OCR pool.
-import { DB, view, invPool } from './store.js?v=1215f';
-import { withReader, readThai, readCode, draw, toBlob, loadImage, monthOf } from './slip.js?v=1215f';
-import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1215f';
+import { DB, view, invPool } from './store.js?v=1215g';
+import { withReader, readThai, readCode, draw, toBlob, loadImage, monthOf } from './slip.js?v=1215g';
+import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1215g';
 
 const MAX_PAGES = 4;
 let pdfLib = null;

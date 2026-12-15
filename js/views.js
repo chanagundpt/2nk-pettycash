@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215f';
-import { invoiceCands } from './invoice.js?v=1215f';
-import { match, level } from './match.js?v=1215f';
-import { isClosed, beforeImport } from './slip.js?v=1215f';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215f';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215f';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215g';
+import { invoiceCands } from './invoice.js?v=1215g';
+import { match, level } from './match.js?v=1215g';
+import { isClosed, beforeImport } from './slip.js?v=1215g';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215g';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1215g';
 
 const now = today();
 export const S = {
@@ -28,7 +28,7 @@ export const PAGES = [['home', 'ภาพรวม', 'home'], ['tx', 'ราย�
 const inMonth = t => t.d.startsWith(S.year + '-' + String(S.month + 1).padStart(2, '0'));
 const inYear = t => t.d.startsWith(S.year + '-');
 const inRange = t => t.d >= S.from && t.d <= S.to;
-const label = () => S.period === 'range' ? (S.from === S.to ? dL(S.from) : dS(S.from) + (S.from.slice(0, 4) !== S.to.slice(0, 4) ? ' ' + be(+S.from.slice(0, 4)) : '') + ' ถึง ' + dL(S.to)) : S.period === 'year' ? 'ปี ' + be(S.year) : MF[S.month] + ' ' + be(S.year);
+const label = () => S.period === 'range' ? (S.from === S.to ? dL(S.from) : dDM(S.from) + (S.from.slice(0, 4) !== S.to.slice(0, 4) ? ' ' + be(+S.from.slice(0, 4)) : '') + ' ถึง ' + dL(S.to)) : S.period === 'year' ? 'ปี ' + be(S.year) : MF[S.month] + ' ' + be(S.year);
 // One period control shared by every page that filters by time: month, year, or a custom date range.
 const initRange = () => { if (!S.from) { S.from = S.year + '-' + String(S.month + 1).padStart(2, '0') + '-01'; const l = view().last; S.to = l && l.d >= S.from ? l.d : today(); if (S.to < S.from) S.to = S.from; } };
 const periodPred = () => S.period === 'range' ? (initRange(), inRange) : S.period === 'year' ? inYear : inMonth;
@@ -294,7 +294,7 @@ export function currentVoucher() {
 export function voucherPop() {
   const real = view().cycles.filter(c => !c.pre), m = currentVoucher(), grp = S.vGroup ?? DB.settings.voucherGroup; if (!m) return '';
   const i = real.findIndex(c => c.no === S.cyc);
-  return `<div class="vbar"><div style="min-width:0"><b>ใบเบิกเงินสดย่อย รอบที่ ${m.cycle.no}</b><div class="sub">${dS(m.start)} ถึง ${dL(m.end)} · ${voucherNo(m.cycle)} · ${m.lines.length} บรรทัด${m.cycle.live ? ' · <span style="color:var(--warn)">รอบนี้ยังไม่ปิด เป็นฉบับร่าง</span>' : ''}</div></div>
+  return `<div class="vbar"><div style="min-width:0"><b>ใบเบิกเงินสดย่อย รอบที่ ${m.cycle.no}</b><div class="sub">${dDM(m.start)} ถึง ${dL(m.end)} · ${voucherNo(m.cycle)} · ${m.lines.length} บรรทัด${m.cycle.live ? ' · <span style="color:var(--warn)">รอบนี้ยังไม่ปิด เป็นฉบับร่าง</span>' : ''}</div></div>
     <div class="stepper"><button data-act="vnav" data-v="-1" ${i <= 0 ? 'disabled' : ''} aria-label="รอบก่อนหน้า">${ic('l')}</button><button data-act="vnav" data-v="1" ${i >= real.length - 1 ? 'disabled' : ''} aria-label="รอบถัดไป">${ic('r')}</button></div>
     <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" id="vgroup" ${grp ? 'checked' : ''}>รวมหมวดเดียวกันในวันเดียวกัน</label>
     <span style="flex:1"></span><button class="btn" data-act="vprint">${ic('print')}พิมพ์</button><button class="btn" data-act="vpdf">${ic('dl')}PDF</button><button class="btn" data-act="vxlsx">${ic('dl')}Excel</button><button class="btn pri" data-act="vclose">${ic('x')}ปิด</button></div>

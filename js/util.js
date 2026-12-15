@@ -1,6 +1,6 @@
 // Small shared helpers: formatting, dates (always 'YYYY-MM-DD' strings), ids, crypto, script loading.
-export const BUILD = '1215f'; // set by tools/stamp.py
-export const BUILD_AT = '2026-12-15T07:19:51Z'; // when this build was made (UTC), set by tools/stamp.py
+export const BUILD = '1215g'; // set by tools/stamp.py
+export const BUILD_AT = '2026-12-15T07:28:16Z'; // when this build was made (UTC), set by tools/stamp.py
 // "3 ธ.ค. 2569 13:45 น." in Thai time, whatever the device's own time zone is
 export const buildWhen = () => { const d = new Date(BUILD_AT); if (!BUILD_AT || isNaN(d)) return ''; const t = new Date(d.getTime() + 7 * 36e5), p = n => String(n).padStart(2, '0'); return t.getUTCDate() + ' ' + MS[t.getUTCMonth()] + ' ' + (t.getUTCFullYear() + 543) + ' ' + p(t.getUTCHours()) + ':' + p(t.getUTCMinutes()) + ' น.'; };
 export const $ = (s, r = document) => r.querySelector(s);
@@ -28,7 +28,9 @@ export const toDate = s => { const p = parts(s); return new Date(p.y, p.m, p.d);
 export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); };
 export const dayDiff = (a, b) => Math.round((toDate(a) - toDate(b)) / 864e5);
 export const be = y => y + 543;
-export const dS = s => { const p = parts(s); return p.d + ' ' + MS[p.m]; };
+// Short date with the Buddhist year in two digits, as printed on bank slips: 15 ธ.ค. 69
+export const dS = s => { const p = parts(s); return p.d + ' ' + MS[p.m] + ' ' + String(be(p.y)).slice(-2); };
+export const dDM = s => { const p = parts(s); return p.d + ' ' + MS[p.m]; }; // day and month only, when the year follows
 export const dL = s => { const p = parts(s); return p.d + ' ' + MS[p.m] + ' ' + be(p.y); };
 export const dN = s => { const p = parts(s); return p2(p.d) + '/' + p2(p.m + 1) + '/' + be(p.y); };
 export const dFull = s => { const p = parts(s); return 'วัน' + DW[toDate(s).getDay()] + 'ที่ ' + p.d + ' ' + MF[p.m] + ' ' + be(p.y); };

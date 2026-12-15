@@ -1,23 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1215f';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1215f';
-import { GH } from './github.js?v=1215f';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1215f';
-import { match } from './match.js?v=1215f';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1215f';
-import { parseWorkbook, applyImport } from './importer.js?v=1215f';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip } from './invoice.js?v=1215f';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1215f';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1215f';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1215f';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1215g';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1215g';
+import { GH } from './github.js?v=1215g';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1215g';
+import { match } from './match.js?v=1215g';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1215g';
+import { parseWorkbook, applyImport } from './importer.js?v=1215g';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip } from './invoice.js?v=1215g';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1215g';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1215g';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1215g';
 
-import * as storeMod from './store.js?v=1215f';
-import * as viewsMod from './views.js?v=1215f';
-import * as slipMod from './slip.js?v=1215f';
+import * as storeMod from './store.js?v=1215g';
+import * as viewsMod from './views.js?v=1215g';
+import * as slipMod from './slip.js?v=1215g';
 
-import { idbGet, idbSet } from './idb.js?v=1215f';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1215f';
-import * as animMod from './anim.js?v=1215f';
+import { idbGet, idbSet } from './idb.js?v=1215g';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1215g';
+import * as animMod from './anim.js?v=1215g';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 

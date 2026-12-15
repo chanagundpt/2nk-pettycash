@@ -1,7 +1,7 @@
 // The entries list printed or saved as Excel: the chosen entries as a table, optionally followed by their documents
 // (slips, tax invoices or both). doc: 'none' | 's' | 'v' | 'all'.
-import { DB, slipUrl, catName } from './store.js?v=1215f';
-import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215f';
+import { DB, slipUrl, catName } from './store.js?v=1215g';
+import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215g';
 
 export const PAPERS = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['letter', 'Letter'], ['legal', 'Legal']];
 const wantS = doc => doc === 's' || doc === 'all', wantV = doc => doc === 'v' || doc === 'all';
