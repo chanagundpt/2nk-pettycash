@@ -1,7 +1,7 @@
 // The entries list printed or saved as Excel: the chosen entries as a table, optionally followed by their documents
 // (slips, tax invoices or both). doc: 'none' | 's' | 'v' | 'all'.
-import { DB, slipUrl, catName } from './store.js?v=1215b';
-import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215b';
+import { DB, slipUrl, catName } from './store.js?v=1215c';
+import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215c';
 
 export const PAPERS = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['letter', 'Letter'], ['legal', 'Legal']];
 const wantS = doc => doc === 's' || doc === 'all', wantV = doc => doc === 'v' || doc === 'all';
@@ -34,7 +34,7 @@ export async function printTx(rows, { what, doc, paper, land }) {
   host.innerHTML = `<h1>${esc(s.company || '')} · รายการรับ-จ่ายเงินสดย่อย${s.dept ? ' · แผนก' + esc(s.dept) : ''}</h1>
    <div class="m">${esc(what)} · ${rows.length.toLocaleString()} รายการ · รับเข้า ${f2(tin)} · จ่ายออก ${f2(tout)} · พิมพ์วันที่ ${dL(today())}</div>
    <table><thead><tr><th>#</th><th>วันที่</th><th>หมวด</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th>เอกสาร</th></tr></thead><tbody>
-   ${rows.map((t, k) => `<tr><td>${k + 1}</td><td class="nw">${dS(t.d)}${t._tm ? '<br>' + t._tm + ' น.' : ''}</td><td>${esc(catName(t.c))}</td><td>${esc(t.n || '')}</td><td class="r">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r">${f2(t._b)}</td><td>${esc(docCell(t))}</td></tr>`).join('')}
+   ${rows.map((t, k) => `<tr><td class="c">${k + 1}</td><td class="nw c">${dS(t.d)}${t._tm ? '<br>' + t._tm + ' น.' : ''}</td><td class="c">${esc(catName(t.c))}</td><td>${esc(t.n || '')}</td><td class="r">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r">${f2(t._b)}</td><td class="c">${esc(docCell(t))}</td></tr>`).join('')}
    </tbody><tfoot><tr><td colspan="4">รวม</td><td class="r">${f2(tin)}</td><td class="r">${f2(tout)}</td><td></td><td></td></tr></tfoot></table>
    ${docs.length ? `<h2>เอกสารแนบ</h2>${docs.map(d => `<section><div class="cap">${esc(entryLine(d.t, d.n))}</div><div class="imgs">${d.items.map(it => `<figure class="${it.kind}">${it.url ? `<img src="${it.url}" alt="">` : '<div class="miss">ไม่พบรูปในเครื่องนี้</div>'}<figcaption>${esc(it.cap)}</figcaption></figure>`).join('')}</div></section>`).join('')}` : ''}`;
   await Promise.all([...host.querySelectorAll('img')].map(i => i.decode().catch(() => { })));

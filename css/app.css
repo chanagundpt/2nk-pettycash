@@ -126,6 +126,7 @@ h2{font-size:16px;margin:0;font-weight:600}
 .tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:left}
 .tbl tr:last-child td{border-bottom:0}
 .tbl .r{text-align:right;white-space:nowrap}
+.tbl .c{text-align:center}
 .tbl tbody tr:hover{background:var(--surface2)}
 .tbl tr.click{cursor:pointer}
 .scroll{overflow-x:auto}
@@ -391,7 +392,7 @@ h1{letter-spacing:-.01em}
 #txprint .m{font-size:9pt;color:#444;margin-bottom:6pt}
 #txprint table{width:100%;border-collapse:collapse}#txprint th,#txprint td{border:.5pt solid #999;padding:3pt 4pt;text-align:left;vertical-align:middle}#txprint th{text-align:center!important}
 #txprint th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}#txprint thead{display:table-header-group}#txprint tr{break-inside:avoid}
-#txprint .r{text-align:right;white-space:nowrap}#txprint .nw{white-space:nowrap}#txprint tfoot td{font-weight:700}
+#txprint .r{text-align:right;white-space:nowrap}#txprint .c{text-align:center}#txprint .nw{white-space:nowrap}#txprint tfoot td{font-weight:700}
 #txprint section{margin-bottom:10pt}#txprint .cap{font-weight:700;font-size:10pt;margin:6pt 0 4pt;break-after:avoid}
 #txprint .imgs{display:flex;flex-wrap:wrap;gap:8pt;align-items:flex-start}
 #txprint figure{margin:0;break-inside:avoid;text-align:center}#txprint figcaption{font-size:8pt;color:#444;margin-top:2pt}
