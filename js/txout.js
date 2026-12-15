@@ -1,7 +1,7 @@
 // The entries list printed or saved as Excel: the chosen entries as a table, optionally followed by their documents
 // (slips, tax invoices or both). doc: 'none' | 's' | 'v' | 'all'.
-import { DB, slipUrl, catName } from './store.js?v=1215a';
-import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215a';
+import { DB, slipUrl, catName } from './store.js?v=1215b';
+import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215b';
 
 export const PAPERS = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['letter', 'Letter'], ['legal', 'Legal']];
 const wantS = doc => doc === 's' || doc === 'all', wantV = doc => doc === 'v' || doc === 'all';
@@ -58,7 +58,7 @@ export async function xlsxTx(rows, { what, doc }) {
   ws.columns = cols.map(c => ({ width: c[1] }));
   ws.getCell('A1').value = `${s.company || ''} · รายการรับ-จ่ายเงินสดย่อย${s.dept ? ' · แผนก' + s.dept : ''}`; ws.getCell('A1').font = { name: F, size: 14, bold: true, color: { argb: ACC } };
   ws.getCell('A2').value = `${what} · ${rows.length} รายการ · ดึงข้อมูลวันที่ ${dL(today())}`; ws.getCell('A2').font = { name: F, size: 10, color: { argb: 'FF5D6A78' } };
-  const hd = ws.getRow(4); cols.forEach((c, i) => { const cell = hd.getCell(i + 1); cell.value = c[0]; cell.font = { name: F, bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ACC } }; cell.alignment = { vertical: 'middle', horizontal: i >= 5 && i <= 7 ? 'right' : 'left' }; });
+  const hd = ws.getRow(4); cols.forEach((c, i) => { const cell = hd.getCell(i + 1); cell.value = c[0]; cell.font = { name: F, bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ACC } }; cell.alignment = { vertical: 'middle', horizontal: 'center' }; });
   const at = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd)); };
   let r = 5;
   rows.forEach((t, k) => {
@@ -67,7 +67,7 @@ export async function xlsxTx(rows, { what, doc }) {
       const h = hs[j], row = ws.getRow(r++);
       const base = j ? ['', '', '', '', '', null, null, null] : [k + 1, at(t.d), t._tm || '', catName(t.c), t.n || '', t.t === 'i' ? t.a : null, t.t === 'o' ? t.a : null, t._b];
       const v = [...base, ...(sCols ? [j ? '' : (t.s || []).length || ''] : []), ...(invCols ? [h?.no || '', h?.dt ? at(h.dt) : '', h?.sel || '', h?.tx || '', h?.amt || null] : [])];
-      row.values = v; row.font = { name: F, size: 10 };
+      row.values = v; row.font = { name: F, size: 10 }; row.alignment = { vertical: 'middle' };
       [2, ...(invCols ? [cols.length - 3] : [])].forEach(c => { row.getCell(c).numFmt = 'dd/mm/yyyy'; });
       [6, 7, 8, ...(invCols ? [cols.length] : [])].forEach(c => { row.getCell(c).numFmt = money; });
     }
