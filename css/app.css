@@ -124,7 +124,7 @@ h2{font-size:16px;margin:0;font-weight:600}
 /* tables */
 .tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .tbl th,.tbl th.r{font-weight:500;color:var(--muted);text-align:center;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:left}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:center}
 .tbl tr:last-child td{border-bottom:0}
 .tbl .r{text-align:right;white-space:nowrap}
 .tbl .c{text-align:center}
@@ -161,7 +161,7 @@ textarea.field{resize:vertical;min-height:70px}
 .step::before{content:counter(s);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--pri);color:var(--pri-ink);font-weight:700;font-size:12px;margin-bottom:6px}
 .step b{display:block}.step span{color:var(--muted);font-size:12px}
 .prog{height:6px;border-radius:9px;background:var(--surface2);overflow:hidden}.prog i{display:block;height:100%;background:var(--pri);transition:width .2s}
-.kw{display:flex;flex-wrap:wrap;gap:5px}
+.kw{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
 .kw span{background:var(--surface2);border:1px solid var(--line);border-radius:99px;padding:0 8px;font-size:12px;white-space:nowrap}
 .dropgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-top:12px}
 .dropgrid figure{margin:0;display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--muted);text-align:center}
@@ -217,7 +217,7 @@ textarea.field{resize:vertical;min-height:70px}
 .vsum div{background:#fff;padding:9px 10px}.vsum b{font-size:14px}.vsum .hl{background:var(--vsoft)}
 .vtable{width:100%;border-collapse:collapse;table-layout:fixed}
 .vtable th,.vtable th.r{font-size:11px;color:var(--vm);font-weight:600;text-align:center;padding:6px 8px;border-bottom:1.5px solid var(--ink)}
-.vtable td{padding:4px 8px;border-bottom:1px solid var(--vl);vertical-align:middle;overflow-wrap:anywhere}
+.vtable td{padding:4px 8px;border-bottom:1px solid var(--vl);vertical-align:middle;overflow-wrap:anywhere;text-align:center}
 .vtable .r,.vtable td:first-child,.vtable td:nth-child(2){white-space:nowrap}.vtable .r{text-align:right}
 .vtotal{display:flex;gap:14px;align-items:baseline;justify-content:flex-end;border-top:1.5px solid var(--ink);padding:8px 8px 0;font-size:13.5px;font-weight:700}
 .vtotal .vm{font-weight:400;font-size:12px;margin-right:auto}
@@ -380,7 +380,7 @@ h1{letter-spacing:-.01em}
 
 /* tick boxes on the entries list, and the print / Excel dialog */
 .ck{width:18px;height:18px;margin:0;accent-color:var(--pri);cursor:pointer;flex:none}
-.tbl .ckc{width:28px;padding-right:0}
+.tbl .ckc{width:34px;padding-inline:8px}.tbl .ckc .ck{display:block;margin:0 auto}
 .tbl tr.on td,.li.on{background:color-mix(in srgb,var(--pri) 8%,transparent)}
 .li-all{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);cursor:pointer}
 @media (max-width:640px){.ck{width:22px;height:22px}}
@@ -391,7 +391,7 @@ h1{letter-spacing:-.01em}
 #txprint{display:none;color:#000;background:#fff;font-family:Sarabun,Tahoma,sans-serif;font-size:10pt}
 #txprint h1{font-size:14pt;margin:0 0 2pt}#txprint h2{font-size:12pt;margin:14pt 0 6pt;break-before:page}
 #txprint .m{font-size:9pt;color:#444;margin-bottom:6pt}
-#txprint table{width:100%;border-collapse:collapse}#txprint th,#txprint td{border:.5pt solid #999;padding:3pt 4pt;text-align:left;vertical-align:middle}#txprint th{text-align:center!important}
+#txprint table{width:100%;border-collapse:collapse}#txprint th,#txprint td{border:.5pt solid #999;padding:3pt 4pt;text-align:center;vertical-align:middle}#txprint th{text-align:center!important}
 #txprint th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}#txprint thead{display:table-header-group}#txprint tr{break-inside:avoid}
 #txprint .r{text-align:right;white-space:nowrap}#txprint .c{text-align:center}#txprint .nw{white-space:nowrap}#txprint tfoot td{font-weight:700}
 #txprint section{margin-bottom:10pt}#txprint .cap{font-weight:700;font-size:10pt;margin:6pt 0 4pt;break-after:avoid}

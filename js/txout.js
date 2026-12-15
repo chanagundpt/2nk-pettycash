@@ -1,7 +1,7 @@
 // The entries list printed or saved as Excel: the chosen entries as a table, optionally followed by their documents
 // (slips, tax invoices or both). doc: 'none' | 's' | 'v' | 'all'.
-import { DB, slipUrl, catName } from './store.js?v=1215e';
-import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215e';
+import { DB, slipUrl, catName } from './store.js?v=1215f';
+import { esc, f2, dS, dL, loadScript, download, today, $ } from './util.js?v=1215f';
 
 export const PAPERS = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['letter', 'Letter'], ['legal', 'Legal']];
 const wantS = doc => doc === 's' || doc === 'all', wantV = doc => doc === 'v' || doc === 'all';
@@ -67,9 +67,9 @@ export async function xlsxTx(rows, { what, doc }) {
       const h = hs[j], row = ws.getRow(r++);
       const base = j ? ['', '', '', '', '', null, null, null] : [k + 1, at(t.d), t._tm || '', catName(t.c), t.n || '', t.t === 'i' ? t.a : null, t.t === 'o' ? t.a : null, t._b];
       const v = [...base, ...(sCols ? [j ? '' : (t.s || []).length || ''] : []), ...(invCols ? [h?.no || '', h?.dt ? at(h.dt) : '', h?.sel || '', h?.tx || '', h?.amt || null] : [])];
-      row.values = v; row.font = { name: F, size: 10 }; row.alignment = { vertical: 'middle' };
+      row.values = v; row.font = { name: F, size: 10 }; row.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       [2, ...(invCols ? [cols.length - 3] : [])].forEach(c => { row.getCell(c).numFmt = 'dd/mm/yyyy'; });
-      [6, 7, 8, ...(invCols ? [cols.length] : [])].forEach(c => { row.getCell(c).numFmt = money; });
+      [6, 7, 8, ...(invCols ? [cols.length] : [])].forEach(c => { row.getCell(c).numFmt = money; row.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' }; });
     }
   });
   const tot = ws.getRow(r); tot.getCell(5).value = 'รวม'; tot.getCell(6).value = sum(rows, 'i'); tot.getCell(7).value = sum(rows, 'o');

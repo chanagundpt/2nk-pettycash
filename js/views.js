@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215e';
-import { invoiceCands } from './invoice.js?v=1215e';
-import { match, level } from './match.js?v=1215e';
-import { isClosed, beforeImport } from './slip.js?v=1215e';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215e';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215e';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215f';
+import { invoiceCands } from './invoice.js?v=1215f';
+import { match, level } from './match.js?v=1215f';
+import { isClosed, beforeImport } from './slip.js?v=1215f';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215f';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215f';
 
 const now = today();
 export const S = {
@@ -279,7 +279,7 @@ function vCyc() {
   return `<div class="head"><div><h1>รอบเบิกเงินสดย่อย</h1><div class="sub">หนึ่งรอบเริ่มเมื่อเบิกเงิน และปิดเมื่อเบิกครั้งถัดไป · เบิกแล้ว ${real.length} รอบ รวม ${fmt(real.reduce((s, c) => s + c.wd, 0))}</div></div><button class="btn pri" data-act="newcyc" data-w>${ic('plus')}เบิกรอบใหม่</button></div>
   <div class="card"><div class="steps"><div class="step"><b>เบิกเงิน</b><span>เปิดรอบใหม่ ยกยอดเหลือมาให้</span></div><div class="step"><b>ใช้จ่าย</b><span>อัปโหลดสลิปหรือกรอกเอง</span></div><div class="step"><b>ตรวจรายการ</b><span>แก้หมวดที่ระบบไม่แน่ใจ</span></div><div class="step"><b>ปิดรอบ</b><span>เบิกครั้งถัดไป รอบเดิมปิดเอง</span></div><div class="step"><b>ออกใบเบิก</b><span>กดปุ่มใบเบิกของรอบนั้น</span></div></div></div>
   <div class="card"><h2>ทุกรอบ ล่าสุดอยู่บน</h2>${all.length ? `<div class="scroll" style="margin-top:8px"><table class="tbl resp"><thead><tr><th>รอบ</th><th>ช่วงวันที่</th><th class="r">ยกมา</th><th class="r">ยอดเบิก</th><th class="r">รับอื่นๆ</th><th class="r">ใช้ไป</th><th class="r">คงเหลือ</th><th>สถานะ</th><th></th></tr></thead><tbody>
-   ${list.map(c => `<tr><td class="num"><b>${nm(c)}</b></td><td style="white-space:nowrap">${dS(c.start)} ถึง ${dS(c.end)}</td><td class="r num note">${f2(c.open)}</td><td class="r num in">${c.wd ? f2(c.wd) : ''}</td><td class="r num">${c.inc ? f2(c.inc) : ''}</td><td class="r num out">${f2(c.out)}</td><td class="r num">${f2(c.close)}</td><td>${c.live ? '<span class="chip ok">กำลังใช้</span>' : '<span class="chip mute">ปิดแล้ว</span>'}</td><td class="r">${rowBtn(c)}</td></tr>`).join('')}</tbody></table></div>
+   ${list.map(c => `<tr><td class="num"><b>${nm(c)}</b></td><td style="white-space:nowrap">${dS(c.start)} ถึง ${dS(c.end)}</td><td class="r num note">${f2(c.open)}</td><td class="r num in">${c.wd ? f2(c.wd) : ''}</td><td class="r num">${c.inc ? f2(c.inc) : ''}</td><td class="r num out">${f2(c.out)}</td><td class="r num">${f2(c.close)}</td><td>${c.live ? '<span class="chip ok">กำลังใช้</span>' : '<span class="chip mute">ปิดแล้ว</span>'}</td><td class="c">${rowBtn(c)}</td></tr>`).join('')}</tbody></table></div>
    <div class="list">${list.map(c => `<div class="li"><div><b>${c.pre ? nm(c) : 'รอบที่ ' + c.no}</b> ${c.live ? '<span class="chip ok">กำลังใช้</span>' : ''}<div class="note">${dS(c.start)} ถึง ${dS(c.end)} · เบิก ${fmt(c.wd)} · ${c.items.length} รายการ</div><div style="margin-top:6px">${rowBtn(c)}</div></div><div class="num" style="text-align:right"><b>-${f2(c.out)}</b><div class="note">เหลือ ${f2(c.close)}</div></div></div>`).join('')}</div>
    ${S.cycMore || all.length <= 14 ? '' : `<div style="text-align:center;margin-top:10px"><button class="btn sm" data-act="cycmore">แสดงทั้ง ${all.length} รอบ</button></div>`}` : '<div class="empty">ยังไม่มีรอบเบิก</div>'}</div>`;
 }
@@ -311,8 +311,8 @@ function vCat() {
   const groups = {}; v.cats.forEach(c => (groups[c.group || 'ทั่วไป'] ||= []).push(c));
   const typeName = { out: 'รายจ่าย', in: 'รายรับ', wd: 'เบิกเงินสดย่อย' };
   return `<div class="head"><div><h1>หมวดหมู่และคำจับคู่</h1><div class="sub">แตะหมวดเพื่อแก้ชื่อ กลุ่ม หรือคำจับคู่ คำจับคู่คือคำในโน้ตที่ทำให้ระบบจัดเข้าหมวดนั้น เช่น “bg” เข้าหมวด Blogger</div></div><button class="btn pri" data-act="cat-new" data-w>${ic('plus')}เพิ่มหมวด</button></div>
-  ${Object.keys(groups).length ? Object.keys(groups).map(g => `<div class="card"><h2>${esc(g)}</h2><div class="scroll" style="margin-top:6px"><table class="tbl"><thead><tr><th>หมวด</th><th>ประเภท</th><th class="r">รายการ</th><th class="r">ยอดรวม</th><th>คำจับคู่</th></tr></thead><tbody>
-   ${groups[g].map(c => { const lr = Object.entries(learned[c.id] || {}).sort((a, b) => b[1] - a[1]); return `<tr class="click" data-act="cat-edit" data-v="${c.id}"><td style="white-space:nowrap"><b>${esc(c.name)}</b></td><td class="note" style="white-space:nowrap">${typeName[c.type]}</td><td class="r num">${cnt[c.id] || 0}</td><td class="r num">${f2(tot[c.id] || 0)}</td>
+  ${Object.keys(groups).length ? Object.keys(groups).map(g => `<div class="card"><h2>${esc(g)}</h2><div class="scroll" style="margin-top:6px"><table class="tbl"><thead><tr><th>หมวด</th><th>ประเภท</th><th>รายการ</th><th class="r">ยอดรวม</th><th>คำจับคู่</th></tr></thead><tbody>
+   ${groups[g].map(c => { const lr = Object.entries(learned[c.id] || {}).sort((a, b) => b[1] - a[1]); return `<tr class="click" data-act="cat-edit" data-v="${c.id}"><td style="white-space:nowrap"><b>${esc(c.name)}</b></td><td class="note" style="white-space:nowrap">${typeName[c.type]}</td><td class="num c">${cnt[c.id] || 0}</td><td class="r num">${f2(tot[c.id] || 0)}</td>
      <td><div class="kw">${(c.kw || []).map(k => `<span style="border-color:var(--pri);color:var(--pri-text)">${esc(k)}</span>`).join('')}${lr.slice(0, 7).map(k => `<span>${esc(k[0])}</span>`).join('')}${lr.length > 7 ? `<span>+${lr.length - 7} คำจากประวัติ</span>` : ''}${!(c.kw || []).length && !lr.length ? '<span style="opacity:.6">ใช้ชื่อหมวด</span>' : ''}</div></td></tr>`; }).join('')}</tbody></table></div></div>`).join('') : '<div class="card"><div class="empty">ยังไม่มีหมวด กด “เพิ่มหมวด” หรือนำเข้า Excel ในหน้าตั้งค่า</div></div>'}
   <div class="sub">คำกรอบสีเขียวคือคำที่คุณกำหนดเอง คำสีเทาระบบเรียนรู้จากหมายเหตุของรายการที่ผ่านมา</div>`;
 }
@@ -352,7 +352,7 @@ function vSet() {
   <div class="card form"><div class="head"><div><h2>ผู้ใช้</h2><div class="sub">เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน${admin ? '' : ' · เฉพาะผู้ดูแลจัดการผู้ใช้ได้'}</div></div><div class="row"><button class="btn sm" data-act="pw-change">เปลี่ยนรหัสผ่านของฉัน</button>${admin ? `<button class="btn pri sm" data-act="user-new">${ic('plus')}เพิ่มผู้ใช้</button>` : ''}</div></div>
    ${S.authNote ? `<div class="alert warn">${ic('warn')}<div><b>รายชื่อผู้ใช้ยังไม่ถูกเผยแพร่</b><span class="sub">${esc(S.authNote)} เครื่องอื่นจะยังเข้าสู่ระบบไม่ได้จนกว่าจะแก้</span></div><button class="btn sm" data-act="auth-show">ดูไฟล์ auth.json</button></div>` : ''}
    <div class="scroll"><table class="tbl"><thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th></th></tr></thead><tbody>
-   ${(S.authCfg?.users || []).map(u => `<tr><td><b>${esc(u.u)}</b>${u.u === sess.u ? ' <span class="chip">คุณ</span>' : ''}</td><td>${esc(u.n)}</td><td>${{ admin: 'ผู้ดูแล', editor: 'บันทึกได้', viewer: 'ดูอย่างเดียว' }[u.role] || u.role}</td><td class="r">${admin && u.u !== sess.u ? `<button class="btn sm" data-act="user-del" data-v="${esc(u.u)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+   ${(S.authCfg?.users || []).map(u => `<tr><td><b>${esc(u.u)}</b>${u.u === sess.u ? ' <span class="chip">คุณ</span>' : ''}</td><td>${esc(u.n)}</td><td>${{ admin: 'ผู้ดูแล', editor: 'บันทึกได้', viewer: 'ดูอย่างเดียว' }[u.role] || u.role}</td><td class="c">${admin && u.u !== sess.u ? `<button class="btn sm" data-act="user-del" data-v="${esc(u.u)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
 const VIEWS = { home: vHome, tx: vTx, slip: vSlip, cyc: vCyc, cat: vCat, set: vSet };

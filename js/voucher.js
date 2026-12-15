@@ -1,6 +1,6 @@
 // Petty cash voucher: one per cycle. Builds A4 pages for screen/print, and exports PDF + Excel.
-import { DB, view, catName } from './store.js?v=1215e';
-import { esc, f2, dN, be, bahtText, round2, loadScript, download, $ } from './util.js?v=1215e';
+import { DB, view, catName } from './store.js?v=1215f';
+import { esc, f2, dN, be, bahtText, round2, loadScript, download, $ } from './util.js?v=1215f';
 
 export const voucherNo = c => 'PC-' + be(+c.start.slice(0, 4)) + '-' + String(c.yno || c.no).padStart(3, '0');
 
@@ -98,12 +98,12 @@ export async function exportXlsx(m) {
     for (const r of [9, 10]) ws.getCell(col + r).border = { top: r === 9 ? { style: 'thin', color: { argb: LINE } } : undefined, bottom: r === 10 ? { style: 'thin', color: { argb: LINE } } : undefined, left: { style: 'thin', color: { argb: LINE } }, right: { style: 'thin', color: { argb: LINE } } };
   });
   // table
-  ['#', 'วันที่', 'รายการ', 'หมายเหตุ', 'จำนวนเงิน'].forEach((h, i) => { put('ABCDE'[i] + '12', h, { font: { bold: true, color: { argb: 'FFFFFFFF' } }, fill: ACC, align: { horizontal: i === 4 ? 'right' : 'left', vertical: 'middle' } }); });
+  ['#', 'วันที่', 'รายการ', 'หมายเหตุ', 'จำนวนเงิน'].forEach((h, i) => { put('ABCDE'[i] + '12', h, { font: { bold: true, color: { argb: 'FFFFFFFF' } }, fill: ACC, align: { horizontal: i === 4 ? 'right' : 'center', vertical: 'middle' } }); });
   ws.getRow(12).height = 20;
   m.lines.forEach((l, i) => {
     const r = first + i;
-    put('A' + r, i + 1, { font: { color: { argb: MUTE } }, align: { horizontal: 'left', vertical: 'top' } }); put('B' + r, dN(l.d).slice(0, 5), { align: { vertical: 'top' } }); put('C' + r, l.name, { align: { vertical: 'top', wrapText: true } });
-    put('D' + r, l.note, { font: { color: { argb: MUTE } }, align: { vertical: 'top', wrapText: true } }); put('E' + r, l.amt, { fmt: money, align: { vertical: 'top' } });
+    put('A' + r, i + 1, { font: { color: { argb: MUTE } }, align: { horizontal: 'center', vertical: 'middle' } }); put('B' + r, dN(l.d).slice(0, 5), { align: { horizontal: 'center', vertical: 'middle' } }); put('C' + r, l.name, { align: { horizontal: 'center', vertical: 'middle', wrapText: true } });
+    put('D' + r, l.note, { font: { color: { argb: MUTE } }, align: { horizontal: 'center', vertical: 'middle', wrapText: true } }); put('E' + r, l.amt, { fmt: money, align: { horizontal: 'right', vertical: 'middle' } });
     for (const col of 'ABCDE') ws.getCell(col + r).border = { bottom: { style: 'hair', color: { argb: LINE } } };
   });
   ws.mergeCells(`A${totalRow}:C${totalRow}`); put('A' + totalRow, '(' + bahtText(m.out) + ')', { font: { size: 9, color: { argb: MUTE } } });
