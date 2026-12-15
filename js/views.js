@@ -1,16 +1,16 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1214j';
-import { invoiceCands } from './invoice.js?v=1214j';
-import { match, level } from './match.js?v=1214j';
-import { isClosed, beforeImport } from './slip.js?v=1214j';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1214j';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1214j';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215a';
+import { invoiceCands } from './invoice.js?v=1215a';
+import { match, level } from './match.js?v=1215a';
+import { isClosed, beforeImport } from './slip.js?v=1215a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215a';
 
 const now = today();
 export const S = {
   page: 'home', period: 'month', year: +now.slice(0, 4), month: +now.slice(5, 7) - 1,
   f: { cat: '', q: '', type: '', review: false, src: '', recent: false }, cyc: null, cycMore: false, vGroup: null, vpop: false, from: '', to: '',
-  slips: [], busy: null, memo: '', amt: '', session: null, authCfg: null, authNote: '',
+  sel: new Set(), slips: [], busy: null, memo: '', amt: '', session: null, authCfg: null, authNote: '',
 };
 
 const I = {
@@ -117,23 +117,31 @@ const invBtn = t => { const nv = (t.v || []).filter(x => !x.g).length; return nv
   : t.t === 'o' ? `<button class="btn sm ghost add" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี" data-tip="แนบใบกำกับภาษี (รูปหรือ PDF)">${ic('plus')}</button>` : ''; };
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-function txTable(rows, showSrc) {
-  let last = ''; const tag = t => showSrc ? `<div class="note"><span class="chip ${t.src === 'excel' ? 'mute' : ''}">${SRC[t.src] || t.src}</span>${addedAt(t)}</div>` : '';
-  return `<div class="scroll"><table class="tbl resp"><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th>สลิป</th><th>ใบกำกับภาษี</th></tr></thead><tbody>
-  ${rows.map(t => `<tr class="click" data-act="edit" data-v="${t.id}"><td class="num" style="white-space:nowrap">${dS(t.d)}${t._tm ? `<div class="note">${t._tm} น.</div>` : ''}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
+const ck = (t, lbl) => `<input type="checkbox" class="ck" data-act="sel" data-v="${t.id}" aria-label="${lbl}"${S.sel.has(t.id) ? ' checked' : ''}>`;
+function txTable(rows, showSrc, all = rows) {
+  let last = ''; const nOn = all.reduce((n, t) => n + (S.sel.has(t.id) ? 1 : 0), 0); const tag = t => showSrc ? `<div class="note"><span class="chip ${t.src === 'excel' ? 'mute' : ''}">${SRC[t.src] || t.src}</span>${addedAt(t)}</div>` : '';
+  return `<div class="scroll"><table class="tbl resp"><thead><tr><th class="ckc"><input type="checkbox" class="ck" data-act="sel-all" aria-label="เลือกทุกรายการในตัวกรองนี้"${nOn && nOn === all.length ? ' checked' : ''}${nOn && nOn < all.length ? ' data-mixed' : ''}></th><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th>สลิป</th><th>ใบกำกับภาษี</th></tr></thead><tbody>
+  ${rows.map(t => `<tr class="click${S.sel.has(t.id) ? ' on' : ''}" data-act="edit" data-v="${t.id}"><td class="ckc">${ck(t, 'เลือกรายการนี้')}</td><td class="num" style="white-space:nowrap">${dS(t.d)}${t._tm ? `<div class="note">${t._tm} น.</div>` : ''}</td><td><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
     <td class="note">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td>${slipBtn(t, false)}</td><td style="white-space:nowrap">${invBtn(t)}</td></tr>`).join('')}</tbody></table></div>
-  <div class="list">${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li" data-act="edit" data-v="${t.id}"><div><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">${t._tm ? t._tm + ' น. · ' : ''}เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
+  <div class="list"><label class="li-all"><input type="checkbox" class="ck" data-act="sel-all"${nOn && nOn === all.length ? ' checked' : ''}${nOn && nOn < all.length ? ' data-mixed' : ''}>เลือกทั้งหมด ${all.length.toLocaleString()} รายการ</label>${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li${S.sel.has(t.id) ? ' on' : ''}" data-act="edit" data-v="${t.id}">${ck(t, 'เลือกรายการนี้')}<div style="flex:1;min-width:0"><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">${t._tm ? t._tm + ' น. · ' : ''}เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
 }
 // Filter by the documents an entry carries: its slips, its tax invoices, or the lack of them.
 const DOCS = [['', 'ทุกเอกสาร'], ['s', 'มีสลิป'], ['v', 'มีใบกำกับภาษี'], ['-s', 'ยังไม่มีสลิป'], ['-v', 'จ่ายที่ยังไม่มีใบกำกับ']];
 const docOk = (t, d) => !d || (d === 's' ? (t.s || []).length > 0 : d === 'v' ? (t.v || []).length > 0 : d === '-s' ? !(t.s || []).length : t.t === 'o' && !(t.v || []).length);
-function vTx() {
-  const f = S.f, q = nz(f.q), v = view();
-  const pred = periodPred(), lim = S.txShow || 300;
-  const all = f.review || f.recent; // these two views look across every period
+// The entries the list shows under the current filters, in the list's order (newest first), with what the filters mean in words.
+export function txRows() {
+  const f = S.f, q = nz(f.q), v = view(), pred = periodPred();
   let rows = v.list.filter(t => (f.review ? t.r : f.recent ? t.src !== 'excel' : pred(t)) && (!f.src || t.src === f.src) && docOk(t, f.doc) && (!f.cat || t.c === f.cat) && (!f.type || t.t === f.type) && (!q || nz(catName(t.c) + t.n + t.a).includes(q)));
-  const tin = rows.reduce((s, t) => s + (t.t === 'i' ? t.a : 0), 0), tout = rows.reduce((s, t) => s + (t.t === 'o' ? t.a : 0), 0);
   rows = f.recent ? rows.slice().sort((a, b) => (b.cr || b.u || 0) - (a.cr || a.u || 0)) : rows.slice().reverse();
+  const what = [f.recent ? 'เพิ่มหลังนำเข้า Excel' : f.review ? 'ต้องตรวจสอบ' : label(), f.cat ? catName(f.cat) : '', f.type ? { i: 'รับ', o: 'จ่าย' }[f.type] : '', f.src ? SRC[f.src] : '', f.doc ? DOCS.find(d => d[0] === f.doc)[1] : '', f.q ? '“' + f.q + '”' : ''].filter(Boolean).join(' · ');
+  return { rows, what };
+}
+function vTx() {
+  const f = S.f, v = view(), lim = S.txShow || 300;
+  const all = f.review || f.recent; // these two views look across every period
+  const { rows } = txRows();
+  const tin = rows.reduce((s, t) => s + (t.t === 'i' ? t.a : 0), 0), tout = rows.reduce((s, t) => s + (t.t === 'o' ? t.a : 0), 0);
+  const nSel = S.sel.size;
   const nNew = v.list.reduce((n, t) => n + (t.src !== 'excel' ? 1 : 0), 0);
   return `<div class="head"><div><h1>รายการรับ-จ่าย</h1><div class="sub">ทั้งหมด ${v.list.length.toLocaleString()} รายการ · แตะรายการเพื่อแก้ไข</div></div>
    <div class="row"><button class="btn pri" data-act="manual" data-w>${ic('plus')}บันทึกรายการ</button>${all ? '' : periodBar()}</div></div>
@@ -144,8 +152,10 @@ function vTx() {
    <div class="pills">${[['', 'ทั้งหมด'], ['i', 'รับ'], ['o', 'จ่าย']].map(o => `<button data-act="ftype" data-v="${o[0]}" aria-pressed="${f.type === o[0]}">${o[1]}</button>`).join('')}</div>
    <button class="btn sm" data-act="freview" aria-pressed="${f.review}" style="${f.review ? 'background:var(--bad-soft);border-color:var(--bad);color:var(--bad)' : ''}">${ic('warn')}ต้องตรวจสอบ ${reviewCount()}</button>
    <button class="btn sm" data-act="frecent" aria-pressed="${f.recent}" style="${f.recent ? 'background:var(--pri-soft);border-color:var(--pri);color:var(--pri-text)' : ''}" data-tip="รายการที่เพิ่มหลังนำเข้า Excel ทุกช่วงเวลา เรียงจากที่เพิ่มล่าสุด">${ic('plus')}เพิ่มล่าสุด ${nNew}</button></div>
-   <div class="row sub num" style="margin-bottom:6px"><span>${f.recent ? 'เพิ่มหลังนำเข้า Excel ทุกช่วงเวลา เรียงจากล่าสุด · ' : f.review ? 'ทุกช่วงเวลา · ' : label() + ' · '}${rows.length.toLocaleString()} รายการ</span><span>รับเข้า <b class="in">${fmt(tin, 2)}</b></span><span>จ่ายออก <b style="color:var(--text)">${fmt(tout, 2)}</b></span></div>
-   ${rows.length ? txTable(rows.slice(0, lim), f.recent || !!f.src) + (rows.length > lim ? `<div style="text-align:center;padding-top:12px"><button class="btn sm" data-act="tx-more">แสดงเพิ่ม (เหลืออีก ${(rows.length - lim).toLocaleString()})</button></div>` : '') : '<div class="empty">ไม่พบรายการตามเงื่อนไขนี้</div>'}</div>`;
+   <div class="row sub num" style="margin-bottom:6px"><span>${f.recent ? 'เพิ่มหลังนำเข้า Excel ทุกช่วงเวลา เรียงจากล่าสุด · ' : f.review ? 'ทุกช่วงเวลา · ' : label() + ' · '}${rows.length.toLocaleString()} รายการ</span><span>รับเข้า <b class="in">${fmt(tin, 2)}</b></span><span>จ่ายออก <b style="color:var(--text)">${fmt(tout, 2)}</b></span><span style="flex:1"></span>
+    ${nSel ? `<span class="chip ok">เลือกแล้ว ${nSel.toLocaleString()} รายการ</span><button class="btn sm ghost" data-act="sel-clear">ล้างที่เลือก</button>` : '<span class="note">ติ๊กเลือกรายการเพื่อพิมพ์หรือโหลดเฉพาะที่เลือก</span>'}
+    <button class="btn sm" data-act="tx-out" data-v="print">${ic('print')}พิมพ์</button><button class="btn sm" data-act="tx-out" data-v="xlsx">${ic('dl')}Excel</button></div>
+   ${rows.length ? txTable(rows.slice(0, lim), f.recent || !!f.src, rows) + (rows.length > lim ? `<div style="text-align:center;padding-top:12px"><button class="btn sm" data-act="tx-more">แสดงเพิ่ม (เหลืออีก ${(rows.length - lim).toLocaleString()})</button></div>` : '') : '<div class="empty">ไม่พบรายการตามเงื่อนไขนี้</div>'}</div>`;
 }
 
 // ---------- slip upload ----------

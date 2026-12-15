@@ -1,8 +1,8 @@
 // Tax invoices (ใบกำกับภาษี): file (photo or PDF) -> pages + text -> fields -> which entry it belongs to.
 // A PDF that carries its own text is read straight from it (instant, exact); a scan or photo is read by the OCR pool.
-import { DB, view, invPool } from './store.js?v=1214j';
-import { withReader, readThai, readCode, draw, toBlob, loadImage, monthOf } from './slip.js?v=1214j';
-import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1214j';
+import { DB, view, invPool } from './store.js?v=1215a';
+import { withReader, readThai, readCode, draw, toBlob, loadImage, monthOf } from './slip.js?v=1215a';
+import { sha256Hex, round2, today, ymd, dayDiff, addDays, nz, uid, bahtText } from './util.js?v=1215a';
 
 const MAX_PAGES = 4;
 let pdfLib = null;
@@ -71,6 +71,23 @@ function invTitle(text) {
   return raw.split(/\n|\s{3,}/).some(seg => { const k = compact(seg); return (INV_WORD.test(k) || /TAX\s*INVOICE/i.test(seg)) && k.replace(TITLE_WORDS, '').length <= 14; });
 }
 export const looksInvoice = invTitle;
+// A one-page PDF that is a transfer slip (a bank's e-slip saved as PDF), not a document: its page as a picture, so it
+// goes through the slip reader like a photo. null when it is a document (a title, several pages, or text but no slip words).
+export async function pdfSlip(file) {
+  const lib = await pdfjs(), base = new URL('../vendor/pdfjs/', import.meta.url).href;
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', isEvalSupported: false }).promise;
+  try {
+    if (doc.numPages > 1) return null;
+    const pg = await doc.getPage(1), text = thaiFix(pdfLines((await pg.getTextContent()).items));
+    if (invTitle(text) || (text.trim().length > 20 && !/โอน|สำเร็จ|successful|transfer|รายการ|อ้างอิง|ref|พร้อมเพย์|promptpay|ชำระ|payment/i.test(text))) return null;
+    const vp1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: Math.min(4, 2000 / Math.max(vp1.width, vp1.height)) });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: g, viewport: vp }).promise;
+    const blob = await toBlob(c, 0.9);
+    return Object.assign(new File([blob], file.name.replace(/\.pdf$/i, '') + '.jpg', { type: 'image/jpeg' }), { pdf: file });
+  } finally { doc.destroy(); }
+}
 const GRAND = /รวม.?[ทห]ั้ง.?สิ้น|[ทห]ั้งสิ้น|ยอดสุ.?ธิ|รวมสุ.?ธิ|ยอดรวมสุทธิ|[ชข]ำระ.?ส.?.?ทธิ|ราคารวม|netamt|totalamt|จำนวนเงินรวม|รวมเป็นเงิน|ยอดชำระ|ยอดที่ต้องชำระ|grandtotal|totalamount|nettotal|netamount|amountdue|totaldue|totalpayment|รวมเงินทั้งหมด/i;
 const NOT_TOTAL = /ก่อน(ภาษี|vat)|ไม่รวม|exclud|before|ส่วนลด|discount|มูลค่าสินค้า|subtotal|มัดจำ|deposit|หักภาษี|withholding|ณที่จ่าย|เงินทอน|change|รับเงิน(สด)?$/i;
 const VAT = /ภาษีมูลค่าเพิ่ม|ภาษี|vat/i, SUB = /ก่อน(ภาษี|vat)|ไม่รวมภาษี|มูลค่าสินค้า|subtotal|exclud|รวมเงิน|ราคาสินค้า/i;

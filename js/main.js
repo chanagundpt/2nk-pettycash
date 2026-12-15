@@ -1,22 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1214j';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1214j';
-import { GH } from './github.js?v=1214j';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1214j';
-import { match } from './match.js?v=1214j';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1214j';
-import { parseWorkbook, applyImport } from './importer.js?v=1214j';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice } from './invoice.js?v=1214j';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1214j';
-import { S, ic, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1214j';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1215a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1215a';
+import { GH } from './github.js?v=1215a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1215a';
+import { match } from './match.js?v=1215a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1215a';
+import { parseWorkbook, applyImport } from './importer.js?v=1215a';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip } from './invoice.js?v=1215a';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1215a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1215a';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1215a';
 
-import * as storeMod from './store.js?v=1214j';
-import * as viewsMod from './views.js?v=1214j';
-import * as slipMod from './slip.js?v=1214j';
+import * as storeMod from './store.js?v=1215a';
+import * as viewsMod from './views.js?v=1215a';
+import * as slipMod from './slip.js?v=1215a';
 
-import { idbGet, idbSet } from './idb.js?v=1214j';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1214j';
-import * as animMod from './anim.js?v=1214j';
+import { idbGet, idbSet } from './idb.js?v=1215a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1215a';
+import * as animMod from './anim.js?v=1215a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -93,7 +94,7 @@ function render() {
   const main = $('#main'), sc = main && lastPage === S.page ? main.scrollTop : 0;
   const act = document.activeElement, keep = act && root.contains(act) && act.id ? { id: act.id, pos: act.selectionStart } : null;
   document.body.classList.toggle('ro', perm.readOnly);
-  root.innerHTML = renderApp(); lastPage = S.page; pendingRender = false; seenLocal = storeMod.localChanges(); clearTimeout(deferT);
+  root.innerHTML = renderApp(); $$('[data-mixed]', root).forEach(e => { e.indeterminate = true; }); lastPage = S.page; pendingRender = false; seenLocal = storeMod.localChanges(); clearTimeout(deferT);
   if (sc) $('#main').scrollTop = sc;
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.pos, keep.pos); } catch { } } }
   drawPop();
@@ -383,6 +384,40 @@ async function showInv(id) {
   viewer(t.v.map((r, k) => { const pages = t.v.filter(x => grp(x) === grp(r)); return { url: urls[k], cap: invCap(pages[0], pages.indexOf(r), pages.length) }; }), 0, {
     alt: 'ใบกำกับภาษี', file: 'tax-invoice', addLabel: 'แนบใบกำกับเพิ่ม', delLabel: 'เอาใบกำกับนี้ออก', onAdd: () => pickInv(id),
     onDelete: i => { const cur = view().byId.get(id), g = grp(cur.v[i]); putTx({ id, v: cur.v.filter(x => grp(x) !== g) }); toast('เอาใบกำกับภาษีออกจากรายการนี้แล้ว'); flush(); },
+  });
+}
+// Print or Excel of the list: the ticked entries or everything the filters show, with which documents to include
+// and (print only) the paper. The choices are remembered on this device.
+function txOut(mode) {
+  const { rows, what } = txRows(), sel = view().list.filter(t => S.sel.has(t.id)).reverse(); // newest first, as listed
+  const o = { scope: sel.length ? 'sel' : 'all', doc: ls.get('pc.outdoc', 'all'), paper: ls.get('pc.paper', 'A4'), land: ls.get('pc.land', false) };
+  const pick = () => o.scope === 'sel' ? sel : rows;
+  const nPics = () => pick().reduce((n, t) => n + (o.doc === 's' || o.doc === 'all' ? (t.s || []).length : 0) + (o.doc === 'v' || o.doc === 'all' ? (t.v || []).length : 0), 0);
+  const pills = (k, opts) => `<div class="pills">${opts.map(x => `<button type="button" data-m="pick" data-k="${k}" data-v="${x[0]}" aria-pressed="${String(o[k]) === String(x[0])}"${x[2] ? ' disabled' : ''}>${x[1]}</button>`).join('')}</div>`;
+  const note = () => { const n = pick().length, p = nPics(); return `${n.toLocaleString()} รายการ${o.doc === 'none' ? '' : ` · รูปเอกสาร ${p.toLocaleString()} รูป`}${p > 150 ? ' · รูปเยอะ อาจใช้เวลาสักครู่' : ''}`; };
+  openModal(`<h2>${ic(mode === 'print' ? 'print' : 'dl')} ${mode === 'print' ? 'พิมพ์รายการรับ-จ่าย' : 'ดาวน์โหลด Excel'}</h2>
+   <div class="outf"><span>รายการ</span>${pills('scope', [['sel', `ที่ติ๊กเลือก ${sel.length.toLocaleString()}`, !sel.length], ['all', `ทั้งหมดตามตัวกรอง ${rows.length.toLocaleString()}`]])}
+    <span>เอกสาร</span>${pills('doc', [['none', 'ไม่แนบรูป'], ['s', 'สลิป'], ['v', 'ใบกำกับภาษี'], ['all', 'ทั้งหมด']])}
+    ${mode === 'print' ? `<span>กระดาษ</span>${pills('paper', PAPERS)}<span>แนว</span>${pills('land', [['false', 'แนวตั้ง'], ['true', 'แนวนอน']])}` : ''}</div>
+   <div class="note" id="out-note" style="margin-top:10px">${note()}</div>
+   <div class="note">${mode === 'print' ? 'ตารางรายการอยู่ก่อน ตามด้วยรูปเอกสารของแต่ละรายการ (อ้างอิงด้วยเลข # ในตาราง)' : 'แท็บ “รายการ” เป็นตาราง' + ' · ถ้าเลือกเอกสาร จะมีแท็บ “เอกสารแนบ” ใส่รูปไว้ให้ และเลขที่ใบกำกับ ผู้ขาย อยู่ในตาราง'}</div>
+   <div class="err" id="m-err"></div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="go">${mode === 'print' ? ic('print') + 'พิมพ์' : ic('dl') + 'ดาวน์โหลด'}</button></div>`, {
+    noFocus: true,
+    acts: {
+      pick(el) {
+        const k = el.dataset.k; o[k] = k === 'land' ? el.dataset.v === 'true' : el.dataset.v;
+        el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
+        $('#out-note').innerHTML = note();
+      },
+      async go(el) {
+        const list = pick(); if (!list.length) return void ($('#m-err').textContent = 'ไม่มีรายการให้' + (mode === 'print' ? 'พิมพ์' : 'ดาวน์โหลด'));
+        ls.set('pc.outdoc', o.doc); if (mode === 'print') { ls.set('pc.paper', o.paper); ls.set('pc.land', o.land); }
+        const label = o.scope === 'sel' ? `${what} · เฉพาะที่เลือก` : what;
+        el.disabled = true; el.textContent = 'กำลังเตรียม…';
+        try { if (mode === 'print') { closeModal(); await printTx(list, { what: label, doc: o.doc, paper: o.paper, land: o.land }); } else { await xlsxTx(list, { what: label, doc: o.doc }); closeModal(); toast('ดาวน์โหลด Excel แล้ว'); } }
+        catch (e) { if (M) { el.disabled = false; el.textContent = 'ลองอีกครั้ง'; } fail(e); }
+      },
+    },
   });
 }
 // Store a read document's pages; the first page's record carries what was read.
@@ -680,8 +715,11 @@ async function commitNow() {
 }
 const fileQueue = [];
 async function handleSlipFiles(files, bg = false) { // bg: pulled from Google Drive, so the screen stays where the user is
-  const pdfs = [...files].filter(isPdf); if (pdfs.length && !bg) handleInvoiceFiles(pdfs); // a PDF is never a transfer slip: it is a document
-  files = [...files].filter(f => f.type.startsWith('image/')); if (!files.length) return;
+  // A PDF is a document (to the invoice reader), unless it is a bank's one-page e-slip: then its page is read as a slip.
+  const pdfs = bg ? [] : [...files].filter(isPdf), docs = [], asSlip = [];
+  for (const f of pdfs) { try { const img = await pdfSlip(f); (img ? asSlip : docs).push(img || f); } catch (e) { console.error(e); docs.push(f); } }
+  if (docs.length) handleInvoiceFiles(docs);
+  files = [...[...files].filter(f => f.type.startsWith('image/')), ...asSlip]; if (!files.length) return;
   if (perm.readOnly) return toast('บัญชีนี้ดูได้อย่างเดียว');
   if (!view().cats.some(c => c.type === 'out')) return toast('ยังไม่มีหมวดรายจ่าย เพิ่มหมวดหรือนำเข้า Excel ก่อน');
   fileQueue.push(...files);
@@ -701,7 +739,7 @@ async function readBatch() {
     try {
       const slip = await processFile(f, null, DB.settings.accounts);
       if (slip.fastDup) S.slips.push(slip);
-      else if (looksInvoice(slip.text) && !/สำเร็จ|successful/i.test(slip.text)) { URL.revokeObjectURL(slip.url); invFiles.push(f); } // a tax invoice dropped among the slips (it has an amount and a date too, so it can look like a slip)
+      else if (looksInvoice(slip.text) && !/สำเร็จ|successful/i.test(slip.text)) { URL.revokeObjectURL(slip.url); invFiles.push(f.pdf || f); } // a tax invoice dropped among the slips (it has an amount and a date too, so it can look like a slip)
       else if (slip.notSlip) drop(slip, 'notslip');
       else { for (const row of splitSlip(slip)) { categorize(row); row.fresh = true; S.slips.push(row); } if (DB.settings.accounts.length) sortByAccount(); }
     } catch (e) { f.bad = true; toast('อ่านไฟล์ ' + f.name + ' ไม่สำเร็จ: ' + e.message, 5000); }
@@ -976,7 +1014,11 @@ const ACT = {
   prev() { stepMonth(-1); }, next() { stepMonth(1); },
   period(el) { S.period = el.dataset.v; S.txShow = 300; }, 'tx-more'() { S.txShow = (S.txShow || 300) + 600; }, msel(el) { S.month = +el.dataset.v; S.period = 'month'; },
   review() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: true, src: '', doc: '', recent: false }; },
-  ftype(el) { S.f.type = el.dataset.v; }, freview() { S.f.review = !S.f.review; if (S.f.review) S.f.recent = false; },
+  ftype(el) { S.f.type = el.dataset.v; },
+  sel(el) { const id = el.dataset.v; if (!S.sel.delete(id)) S.sel.add(id); },
+  'sel-all'() { const { rows } = txRows(), on = rows.length && rows.every(t => S.sel.has(t.id)); rows.forEach(t => on ? S.sel.delete(t.id) : S.sel.add(t.id)); },
+  'sel-clear'() { S.sel.clear(); },
+  'tx-out'(el) { txOut(el.dataset.v); return false; }, freview() { S.f.review = !S.f.review; if (S.f.review) S.f.recent = false; },
   'frecent-go'() { S.page = 'tx'; S.f = { cat: '', q: '', type: '', review: false, src: '', doc: '', recent: true }; S.txShow = 300; },
   frecent() { S.f.recent = !S.f.recent; if (S.f.recent) S.f.review = false; S.txShow = 300; }, cycmore() { S.cycMore = true; },
   vopen(el) { S.cyc = +el.dataset.v; S.vpop = true; }, vclose() { S.vpop = false; },
