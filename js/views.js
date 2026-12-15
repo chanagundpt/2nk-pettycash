@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215d';
-import { invoiceCands } from './invoice.js?v=1215d';
-import { match, level } from './match.js?v=1215d';
-import { isClosed, beforeImport } from './slip.js?v=1215d';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215d';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215d';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215e';
+import { invoiceCands } from './invoice.js?v=1215e';
+import { match, level } from './match.js?v=1215e';
+import { isClosed, beforeImport } from './slip.js?v=1215e';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215e';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dL, dFull, today, be, nz, ym } from './util.js?v=1215e';
 
 const now = today();
 export const S = {
@@ -109,6 +109,10 @@ const slipSizer = () => `<span class="btn sm sz" aria-hidden="true">${ic('slip')
 // Tax invoices sit in a third column, right of the slip buttons. The column exists only once any entry has one.
 let invRev = -1, invAny = false;
 const anyInv = () => { if (invRev !== revision()) { invRev = revision(); invAny = view().list.some(t => (t.v || []).length); } return invAny; };
+// The table's slip cell: [blank | button | +] with equal side columns, so "ดูสลิป" and "แนบสลิป" sit exactly under the centred header.
+const slipCell = t => `<span class="sbx t"><i></i>${(t.s || []).length
+  ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
+  : `<button class="btn sm ghost" data-act="slipadd" data-v="${t.id}" data-w>${ic('plus')}แนบสลิป</button><i></i>`}<i></i><span class="btn sm sz" aria-hidden="true">${ic('slip')}ดูสลิป 88</span><i></i></span>`;
 const slipBtn = (t, inv = true) => { const any = inv && anyInv(), nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
   ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
   : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${inv && nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ใบกำกับ 8</span>` : ''}</span>`; };
@@ -122,7 +126,7 @@ function txTable(rows, showSrc, all = rows) {
   let last = ''; const nOn = all.reduce((n, t) => n + (S.sel.has(t.id) ? 1 : 0), 0); const tag = t => showSrc ? `<div class="note"><span class="chip ${t.src === 'excel' ? 'mute' : ''}">${SRC[t.src] || t.src}</span>${addedAt(t)}</div>` : '';
   return `<div class="scroll"><table class="tbl resp"><thead><tr><th class="ckc c"><input type="checkbox" class="ck" data-act="sel-all" aria-label="เลือกทุกรายการในตัวกรองนี้"${nOn && nOn === all.length ? ' checked' : ''}${nOn && nOn < all.length ? ' data-mixed' : ''}></th><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th class="r">รับเข้า</th><th class="r">จ่ายออก</th><th class="r">คงเหลือ</th><th>สลิป</th><th>ใบกำกับภาษี</th></tr></thead><tbody>
   ${rows.map(t => `<tr class="click${S.sel.has(t.id) ? ' on' : ''}" data-act="edit" data-v="${t.id}"><td class="ckc c">${ck(t, 'เลือกรายการนี้')}</td><td class="num c" style="white-space:nowrap">${dS(t.d)}${t._tm ? `<div class="note">${t._tm} น.</div>` : ''}</td><td class="c"><span class="chip ${t.t === 'i' ? '' : 'mute'}">${esc(catName(t.c))}</span>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}</td>
-    <td class="note c">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td class="c">${slipBtn(t, false)}</td><td class="c" style="white-space:nowrap">${invBtn(t)}</td></tr>`).join('')}</tbody></table></div>
+    <td class="note c">${esc(t.n)}${t.r ? `<div style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}</td><td class="r num in">${t.t === 'i' ? f2(t.a) : ''}</td><td class="r num out">${t.t === 'o' ? f2(t.a) : ''}</td><td class="r num note">${f2(t._b)}</td><td class="c">${slipCell(t)}</td><td class="c" style="white-space:nowrap">${invBtn(t)}</td></tr>`).join('')}</tbody></table></div>
   <div class="list"><label class="li-all"><input type="checkbox" class="ck" data-act="sel-all"${nOn && nOn === all.length ? ' checked' : ''}${nOn && nOn < all.length ? ' data-mixed' : ''}>เลือกทั้งหมด ${all.length.toLocaleString()} รายการ</label>${rows.map(t => { const h = t.d !== last ? `<div class="day">${dL(last = t.d)}</div>` : ''; return h + `<div class="li${S.sel.has(t.id) ? ' on' : ''}" data-act="edit" data-v="${t.id}">${ck(t, 'เลือกรายการนี้')}<div style="flex:1;min-width:0"><b>${esc(catName(t.c))}</b>${t.r ? ' <span class="chip bad">ต้องตรวจสอบ</span>' : ''}${t.n ? `<div class="note">${esc(t.n)}</div>` : ''}${t.r ? `<div class="note" style="color:var(--bad)">${esc(t.r)}</div>` : ''}${tag(t)}<div style="margin-top:5px">${slipBtn(t)}</div></div><div class="num ${t.t === 'i' ? 'in' : 'out'}" style="text-align:right">${t.t === 'i' ? '+' : '-'}${f2(t.a)}<div class="note" style="font-weight:400">${t._tm ? t._tm + ' น. · ' : ''}เหลือ ${f2(t._b)}</div></div></div>`; }).join('')}</div>`;
 }
 // Filter by the documents an entry carries: its slips, its tax invoices, or the lack of them.
