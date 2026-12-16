@@ -1,23 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1215g';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1215g';
-import { GH } from './github.js?v=1215g';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1215g';
-import { match } from './match.js?v=1215g';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1215g';
-import { parseWorkbook, applyImport } from './importer.js?v=1215g';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip } from './invoice.js?v=1215g';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1215g';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1215g';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1215g';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1216a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1216a';
+import { GH } from './github.js?v=1216a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1216a';
+import { match } from './match.js?v=1216a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1216a';
+import { parseWorkbook, applyImport } from './importer.js?v=1216a';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1216a';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1216a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1216a';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1216a';
 
-import * as storeMod from './store.js?v=1215g';
-import * as viewsMod from './views.js?v=1215g';
-import * as slipMod from './slip.js?v=1215g';
+import * as storeMod from './store.js?v=1216a';
+import * as viewsMod from './views.js?v=1216a';
+import * as slipMod from './slip.js?v=1216a';
 
-import { idbGet, idbSet } from './idb.js?v=1215g';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1215g';
-import * as animMod from './anim.js?v=1215g';
+import { idbGet, idbSet } from './idb.js?v=1216a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1216a';
+import * as animMod from './anim.js?v=1216a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -1104,7 +1104,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'pick-slips') return handleSlipFiles(t.files);
   if (t.id === 'pick-inv') { const id = invTarget; invTarget = null; return id ? invAttachFiles(id, t.files).catch(fail) : handleInvoiceFiles(t.files); }
-  if (t.id === 'pick-one') { const fs = [...t.files], fn = onePick; onePick = null; if (fs.length && fn) Promise.resolve(fn(fn.many ? fs : fs[0])).catch(fail); return; }
+  if (t.id === 'pick-one') { const fn = onePick; onePick = null; if (t.files.length && fn) Promise.all([...t.files].map(f => isPdf(f) ? pdfImage(f) : f)).then(fs => fn(fn.many ? fs : fs[0])).catch(fail); return; } // a PDF slip is read as the picture of its first page
   if (t.id === 'pick-xlsx') { if (t.files[0]) importXlsx(t.files[0]); return; }
   if (t.id === 'pick-json') { const f = t.files[0]; if (f) f.text().then(x => { importBackup(JSON.parse(x)); toast('กู้ข้อมูลจากไฟล์สำรองแล้ว'); flush(); }).catch(() => toast('ไฟล์สำรองไม่ถูกต้อง')); return; }
   if (M && layer.contains(t)) return M.onChange?.(t);
@@ -1145,9 +1145,15 @@ document.addEventListener('pointermove', e => {
 });
 void confCell; void be; void MF; void round2; void isRemote;
 // A newer build on the server? Pop up the shared update window (updpop in index.html); the new address bypasses every cached file.
-async function checkBuild() {
+// auto (app opened or brought back to the screen): when nothing is in progress, switch to the new build straight away so
+// every device (phone and computer) runs the same version; once per build, so a server still sending the old files cannot loop.
+async function checkBuild(auto = false) {
   try {
     const r = await fetch('./version.json?' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const v = (await r.json()).build;
+    if (v && v !== BUILD && BUILD !== 'dev' && auto && !M && !$('.viewer') && !S.busy && !batchRun && sessionStorage.getItem('pc.autoupd') !== v) {
+      sessionStorage.setItem('pc.autoupd', v); try { await flush(); } catch { }
+      return location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash);
+    }
     if (v && v !== BUILD && BUILD !== 'dev' && window.updpopShow) {
       window.updpopShow(v, () => { location.replace(location.pathname + '?v=' + encodeURIComponent(v) + location.hash); }, 'เวอร์ชัน ' + v);
     }
@@ -1164,6 +1170,6 @@ async function updateNow(el) {
   if (el && el.isConnected) { el.disabled = false; el.lastChild.textContent = 'อัปเดตตอนนี้'; }
 }
 ACT['upd-check'] = el => { updateNow(el); return false; };
-setInterval(checkBuild, 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
+setInterval(() => checkBuild(), 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(true); }); setTimeout(() => checkBuild(true), 2000);
 window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod, anim: animMod }; // build id, visible from the console when reporting a problem
 boot().then(checkBuild).catch(fail);

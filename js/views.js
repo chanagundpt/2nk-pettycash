@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1215g';
-import { invoiceCands } from './invoice.js?v=1215g';
-import { match, level } from './match.js?v=1215g';
-import { isClosed, beforeImport } from './slip.js?v=1215g';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1215g';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1215g';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1216a';
+import { invoiceCands } from './invoice.js?v=1216a';
+import { match, level } from './match.js?v=1216a';
+import { isClosed, beforeImport } from './slip.js?v=1216a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1216a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1216a';
 
 const now = today();
 export const S = {
@@ -106,16 +106,14 @@ function vHome() {
 // The slip buttons of every row take the same room: an invisible copy of the widest case ("ดูสลิป 88" and the + button)
 // sets the two column widths, so "ดูสลิป", "ดูสลิป 4" and "แนบสลิป" all line up.
 const slipSizer = () => `<span class="btn sm sz" aria-hidden="true">${ic('slip')}ดูสลิป 88</span><span class="btn sm ghost sz add" aria-hidden="true">${ic('plus')}</span>`;
-// Tax invoices sit in a third column, right of the slip buttons. The column exists only once any entry has one.
-let invRev = -1, invAny = false;
-const anyInv = () => { if (invRev !== revision()) { invRev = revision(); invAny = view().list.some(t => (t.v || []).length); } return invAny; };
 // The table's slip cell: [blank | button | +] with equal side columns, so "ดูสลิป" and "แนบสลิป" sit exactly under the centred header.
 const slipCell = t => `<span class="sbx t"><i></i>${(t.s || []).length
   ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
   : `<button class="btn sm ghost" data-act="slipadd" data-v="${t.id}" data-w>${ic('plus')}แนบสลิป</button><i></i>`}<i></i><span class="btn sm sz" aria-hidden="true">${ic('slip')}ดูสลิป 88</span><i></i></span>`;
-const slipBtn = (t, inv = true) => { const any = inv && anyInv(), nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
+// Tax invoices sit in a third column, right of the slip buttons: "ดูใบกำกับ", or for an expense a button to attach one.
+const slipBtn = (t, inv = true) => { const any = inv, nv = (t.v || []).filter(x => !x.g).length; return `<span class="sbx${any ? ' w3' : ''}">${(t.s || []).length
   ? `<button class="btn sm" data-act="slipview" data-v="${t.id}">${ic('slip')}ดูสลิป${t.s.length > 1 ? ' ' + t.s.length : ''}</button><button class="btn sm ghost add" data-act="slipadd" data-v="${t.id}" data-w aria-label="แนบสลิปเพิ่ม" data-tip="แนบสลิปเพิ่ม (เลือกได้หลายใบ)">${ic('plus')}</button>`
-  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${inv && nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ใบกำกับ 8</span>` : ''}</span>`; };
+  : `<button class="btn sm ghost one" data-act="slipadd" data-v="${t.id}" data-w>แนบสลิป</button>`}${inv && nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}" aria-label="ดูใบกำกับภาษี">${ic('doc')}ดูใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>` : inv && t.t === 'o' ? `<button class="btn sm ghost" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี">${ic('plus')}ใบกำกับ</button>` : any ? '<i></i>' : ''}${slipSizer()}${any ? `<span class="btn sm sz" aria-hidden="true">${ic('doc')}ดูใบกำกับ 8</span>` : ''}</span>`; };
 // The table has its own "ใบกำกับภาษี" column: the invoice button, or a quiet + to attach one to an expense.
 const invBtn = t => { const nv = (t.v || []).filter(x => !x.g).length; return nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}">${ic('doc')}ดูใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>`
   : t.t === 'o' ? `<button class="btn sm ghost add" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี" data-tip="แนบใบกำกับภาษี (รูปหรือ PDF)">${ic('plus')}</button>` : ''; };
@@ -361,7 +359,7 @@ export function renderApp() {
   const sess = S.session || {}, nRev = reviewCount(), nPool = pool().length;
   const nav = PAGES.map(p => `<a data-go="${p[0]}" ${S.page === p[0] ? 'aria-current="page"' : ''}>${ic(p[2])}<span>${p[1]}</span>${p[0] === 'tx' && nRev ? `<span class="badge">${nRev}</span>` : ''}${p[0] === 'slip' && nPool ? `<span class="badge">${nPool}</span>` : ''}</a>`);
   const st = { idle: 'ซิงก์แล้ว', saving: 'กำลังบันทึก…', offline: 'ออฟไลน์', error: 'ซิงก์ไม่สำเร็จ', local: 'เก็บในเครื่องนี้' }[sync.state];
-  const tabs = [['home', 'ภาพรวม', 'home'], ['tx', 'รายการ', 'list'], ['slip', 'สลิป', 'up'], ['cyc', 'รอบเบิก', 'cycle'], ['cat', 'หมวดหมู่', 'tag']];
+  const tabs = [['home', 'ภาพรวม', 'home'], ['tx', 'รายการ', 'list'], ['slip', 'สลิป/ใบกำกับ', 'up'], ['cyc', 'รอบเบิก', 'cycle'], ['cat', 'หมวดหมู่', 'tag']];
   return `<div class="app"><aside class="nav"><div class="brand"><div class="logo">${esc((DB.settings.company || '2NK').slice(0, 3))}</div><div class="brand-t"><b>${esc(DB.settings.company)} เงินสดย่อย</b><small>แผนก${esc(DB.settings.dept)}</small></div></div>
     <button class="btn pri" data-act="manual" data-w>${ic('plus')}บันทึกรายการ</button>${nav.slice(0, 4).join('')}<div class="nav-h">ระบบ</div>${nav.slice(4).join('')}
     <div class="syncbox" data-tip="${esc(sync.msg || st)}"><i class="syncdot ${sync.state}"></i><span id="sync-txt">${sync.state === 'saving' && sync.msg ? esc(sync.msg) : st}</span></div>
