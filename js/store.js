@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1216a';
-import { GH, Conflict, RateLimit } from './github.js?v=1216a';
-import { round2, uid, nz, debounce, today } from './util.js?v=1216a';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1218a';
+import { GH, Conflict, RateLimit } from './github.js?v=1218a';
+import { round2, uid, nz, debounce, today } from './util.js?v=1218a';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -169,7 +169,7 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
   // Other open screens follow along: every 15 s ask GitHub whether anything changed (an unchanged answer costs nothing),
   // and tabs on this same device tell each other immediately.
-  setInterval(() => { if (!document.hidden) pull(); }, 15000);
+  setInterval(() => { if (!document.hidden || localStorage.getItem('pc.bg') === 'true') pull(); }, 15000); // pc.bg: this computer keeps working while minimised
   window.addEventListener('focus', () => pull());
   try {
     bc = new BroadcastChannel('pc2nk');

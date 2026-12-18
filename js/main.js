@@ -1,23 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1216a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1216a';
-import { GH } from './github.js?v=1216a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1216a';
-import { match } from './match.js?v=1216a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1216a';
-import { parseWorkbook, applyImport } from './importer.js?v=1216a';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1216a';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1216a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1216a';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1216a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1218a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1218a';
+import { GH } from './github.js?v=1218a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1218a';
+import { match } from './match.js?v=1218a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1218a';
+import { parseWorkbook, applyImport } from './importer.js?v=1218a';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1218a';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1218a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1218a';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1218a';
 
-import * as storeMod from './store.js?v=1216a';
-import * as viewsMod from './views.js?v=1216a';
-import * as slipMod from './slip.js?v=1216a';
+import * as storeMod from './store.js?v=1218a';
+import * as viewsMod from './views.js?v=1218a';
+import * as slipMod from './slip.js?v=1218a';
 
-import { idbGet, idbSet } from './idb.js?v=1216a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1216a';
-import * as animMod from './anim.js?v=1216a';
+import { idbGet, idbSet } from './idb.js?v=1218a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1218a';
+import * as animMod from './anim.js?v=1218a';
 const root = $('#root'), layer = $('#layer');
 watchPills(layer);
 
@@ -613,7 +613,7 @@ function driveSync(manual = false) {
   if (driveRun) { if (manual) toast(S.driveNote ? S.driveNote + ' · ดูความคืบหน้าที่หน้าอัปโหลดสลิป' : 'กำลังดึงสลิปจาก Google Drive อยู่', 4500); return driveRun; }
   const cfg = driveCfg(), why = !cfg ? 'ยังไม่ได้ตั้งลิงก์และรหัสลับ' : perm.readOnly ? 'บัญชีนี้ดูได้อย่างเดียว' : !DB.settings.accounts.length ? 'ยังไม่ได้ตั้งบัญชี 2NK (อัปโหลดสลิปเองสักครั้ง ระบบจะให้เลือก)' : S.busy ? 'กำลังอ่านสลิปชุดอื่นอยู่ รอให้เสร็จก่อน' : '';
   if (why) { if (manual) toast('ยังดึงสลิปจาก Google Drive ไม่ได้: ' + why, 6000); return Promise.resolve(); }
-  if (!manual && document.hidden) return Promise.resolve();
+  if (!manual && document.hidden && !ls.get('pc.bg', false)) return Promise.resolve(); // a hidden window works only on a computer set to run in the background
   if (manual) toast('กำลังดูสลิปใหม่ใน Google Drive…', 3000);
   return (driveRun = (async () => {
     let total = 0;
@@ -1101,6 +1101,7 @@ function applyRange() {
 // closing the "to" calendar without choosing keeps the old end day but still applies the new start
 root.addEventListener('focusout', e => { if (e.target.id === 'r-to') setTimeout(() => { if (document.activeElement?.id !== 'r-from') applyRange(); }, 0); });
 document.addEventListener('change', e => {
+  if (e.target.id === 's-bg') { ls.set('pc.bg', e.target.checked); toast(e.target.checked ? 'เครื่องนี้จะดึงและอ่านสลิปต่อแม้ย่อหน้าต่างไว้' : 'ปิดการทำงานเบื้องหลังของเครื่องนี้แล้ว', 4000); if (e.target.checked) driveSync(); return; }
   const t = e.target;
   if (t.id === 'pick-slips') return handleSlipFiles(t.files);
   if (t.id === 'pick-inv') { const id = invTarget; invTarget = null; return id ? invAttachFiles(id, t.files).catch(fail) : handleInvoiceFiles(t.files); }

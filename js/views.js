@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1216a';
-import { invoiceCands } from './invoice.js?v=1216a';
-import { match, level } from './match.js?v=1216a';
-import { isClosed, beforeImport } from './slip.js?v=1216a';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1216a';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1216a';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1218a';
+import { invoiceCands } from './invoice.js?v=1218a';
+import { match, level } from './match.js?v=1218a';
+import { isClosed, beforeImport } from './slip.js?v=1218a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1218a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1218a';
 
 const now = today();
 export const S = {
@@ -117,6 +117,7 @@ const slipBtn = (t, inv = true) => { const any = inv, nv = (t.v || []).filter(x 
 // The table has its own "ใบกำกับภาษี" column: the invoice button, or a quiet + to attach one to an expense.
 const invBtn = t => { const nv = (t.v || []).filter(x => !x.g).length; return nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}">${ic('doc')}ดูใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>`
   : t.t === 'o' ? `<button class="btn sm ghost add" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี" data-tip="แนบใบกำกับภาษี (รูปหรือ PDF)">${ic('plus')}</button>` : ''; };
+const bgOn = () => { try { return localStorage.getItem('pc.bg') === 'true'; } catch { return false; } };
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const ck = (t, lbl) => `<input type="checkbox" class="ck" data-act="sel" data-v="${t.id}" aria-label="${lbl}"${S.sel.has(t.id) ? ' checked' : ''}>`;
@@ -338,7 +339,8 @@ function vSet() {
      <label>Web app URL ของ Apps Script<input class="field" id="d-url" autocapitalize="none" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(DB.settings.drive?.url || '')}"></label>
      <label>รหัสลับ (KEY ในสคริปต์)<input class="field" id="d-key" type="password" autocomplete="off" value="${esc(DB.settings.drive?.key || '')}"></label>
      ${DB.settings.drive ? `<div class="sub">${S.driveErr ? '<span style="color:var(--bad)">ครั้งล่าสุดไม่สำเร็จ: ' + esc(S.driveErr) + '</span>' : S.driveAt ? 'เครื่องนี้ดึงล่าสุด ' + new Date(S.driveAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' : 'เชื่อมต่อแล้ว'}</div>` : ''}
-     <div class="row" style="justify-content:flex-end">${DB.settings.drive ? `<button class="btn" data-act="drive-now">${ic('cycle')}ดึงสลิปตอนนี้</button>` : ''}<button class="btn pri" data-act="drive-save" data-w>บันทึกและทดสอบ</button></div></div>` : ''}
+     <div class="row" style="justify-content:flex-end">${DB.settings.drive ? `<button class="btn" data-act="drive-now">${ic('cycle')}ดึงสลิปตอนนี้</button>` : ''}<button class="btn pri" data-act="drive-save" data-w>บันทึกและทดสอบ</button></div>
+     ${DB.settings.drive ? `<label class="row" style="flex-direction:row;flex-wrap:nowrap;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" class="ck" id="s-bg"${bgOn() ? ' checked' : ''}><span><b>ให้เครื่องนี้ทำงานเบื้องหลัง</b><span class="note" style="display:block">ดึงและอ่านสลิปจาก Google Drive ทุก 5 นาที แม้ย่อหน้าต่างไว้ เหมาะกับคอมที่เปิดแอปค้างไว้ (ตั้งแยกแต่ละเครื่อง)</span></span></label>` : ''}</div>` : ''}
     <div class="card form"><h2>นำเข้าและสำรองข้อมูล</h2><div class="sub">นำเข้า Excel ซ้ำได้ ระบบข้ามแถวที่เคยนำเข้าแล้ว</div>
      <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
     <div class="card form"><h2>ที่เก็บข้อมูล</h2>
