@@ -1,23 +1,23 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1221a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1221a';
-import { GH } from './github.js?v=1221a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1221a';
-import { match } from './match.js?v=1221a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1221a';
-import { parseWorkbook, applyImport } from './importer.js?v=1221a';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1221a';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1221a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1221a';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1221a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1221b';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1221b';
+import { GH } from './github.js?v=1221b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1221b';
+import { match } from './match.js?v=1221b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1221b';
+import { parseWorkbook, applyImport } from './importer.js?v=1221b';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1221b';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1221b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1221b';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1221b';
 
-import * as storeMod from './store.js?v=1221a';
-import * as viewsMod from './views.js?v=1221a';
-import * as slipMod from './slip.js?v=1221a';
+import * as storeMod from './store.js?v=1221b';
+import * as viewsMod from './views.js?v=1221b';
+import * as slipMod from './slip.js?v=1221b';
 
-import { idbGet, idbSet } from './idb.js?v=1221a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1221a';
-import * as animMod from './anim.js?v=1221a';
+import { idbGet, idbSet } from './idb.js?v=1221b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1221b';
+import * as animMod from './anim.js?v=1221b';
 const root = $('#root'), layer = $('#layer');
 // The startup shortcut opens the app with ?bg=1, and a window-less (headless) browser is always a background computer.
 try { if (new URLSearchParams(location.search).get('bg') === '1') ls.set('pc.bg', true); } catch { }
@@ -241,7 +241,7 @@ function txModal(id, preset = {}) {
    <div class="row">${t ? `<button class="btn" data-m="del" data-w style="color:var(--bad)">ลบรายการ</button>` : ''}<span style="flex:1"></span><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="save" data-w>บันทึก</button></div></div>`, {
     acts: {
       type(el) { st.type = el.dataset.v; $$('[data-m=type]', layer).forEach(b => b.setAttribute('aria-pressed', b === el)); $('#m-cat').innerHTML = '<option value="">เลือกหมวด</option>' + catOptions('', st.type); st.catManual = false; suggest(); },
-      ok() { putTx({ id: t.id, r: '' }); closeModal(); toast('ยืนยันแล้ว'); },
+      ok() { if (/^ไม่แน่ใจหมวด/.test(t.r || '') && t.n && t.c) learn(t.n, t.c); putTx({ id: t.id, r: '' }); closeModal(); toast('ยืนยันแล้ว'); },
       del(el) { if (!st.armed) { st.armed = true; el.textContent = 'กดอีกครั้งเพื่อยืนยันลบ'; return; } delTx(t.id); closeModal(); toast('ลบรายการแล้ว'); },
       attach() {
         pickOne(async file => {
@@ -266,9 +266,10 @@ function txModal(id, preset = {}) {
             slips.push({ id: q.id, ref: q.ref, h: q.hash, at: q.at || '', amt, p: await addSlipBlob(q.id, q.blob, ym(d)), ...(q.memo ? { m: q.memo } : {}), ...(q.amount > 0 && Math.abs(q.amount - amt) > 0.005 ? { tot: q.amount } : {}) });
           }
           if (preset.fromPool) slips.forEach(x => { if (x.id === preset.slips?.[0]?.id) x.amt = Math.min(a, x.tot || preset.a || a); });
-          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || (preset.fromPool ? 'slip' : 'manual'), ...(t ? {} : { r: '' }) });
+          const doubt = /^ไม่แน่ใจหมวด/.test(t?.r || ''); // saving the form means the person has looked at this entry and its category
+          putTx({ id: t?.id, d, a, c, n, t: st.type, s: slips, tm: $('#m-time').value || '', src: t?.src || (preset.fromPool ? 'slip' : 'manual'), r: '' });
           if (preset.fromPool) delTx(preset.fromPool); // the waiting slip now has its entry
-          if (st.catManual && n) learn(n, c);
+          if ((st.catManual || doubt) && n) learn(n, c); // next slip with this note goes to this category
           closeModal(); toast(t ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกรายการแล้ว'); flush();
         } catch (e) { err(e.message); }
       },
