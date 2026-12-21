@@ -1,24 +1,27 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1218a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1218a';
-import { GH } from './github.js?v=1218a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1218a';
-import { match } from './match.js?v=1218a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1218a';
-import { parseWorkbook, applyImport } from './importer.js?v=1218a';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1218a';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1218a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1218a';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1218a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1221a';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1221a';
+import { GH } from './github.js?v=1221a';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1221a';
+import { match } from './match.js?v=1221a';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1221a';
+import { parseWorkbook, applyImport } from './importer.js?v=1221a';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1221a';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1221a';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1221a';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1221a';
 
-import * as storeMod from './store.js?v=1218a';
-import * as viewsMod from './views.js?v=1218a';
-import * as slipMod from './slip.js?v=1218a';
+import * as storeMod from './store.js?v=1221a';
+import * as viewsMod from './views.js?v=1221a';
+import * as slipMod from './slip.js?v=1221a';
 
-import { idbGet, idbSet } from './idb.js?v=1218a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1218a';
-import * as animMod from './anim.js?v=1218a';
+import { idbGet, idbSet } from './idb.js?v=1221a';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1221a';
+import * as animMod from './anim.js?v=1221a';
 const root = $('#root'), layer = $('#layer');
+// The startup shortcut opens the app with ?bg=1, and a window-less (headless) browser is always a background computer.
+try { if (new URLSearchParams(location.search).get('bg') === '1') ls.set('pc.bg', true); } catch { }
+const bgDevice = () => ls.get('pc.bg', false) || /Headless/i.test(navigator.userAgent || '');
 watchPills(layer);
 
 // ---------- small UI helpers ----------
@@ -612,8 +615,8 @@ async function driveCall(params, cfg = driveCfg(), tries = 2) {
 function driveSync(manual = false) {
   if (driveRun) { if (manual) toast(S.driveNote ? S.driveNote + ' · ดูความคืบหน้าที่หน้าอัปโหลดสลิป' : 'กำลังดึงสลิปจาก Google Drive อยู่', 4500); return driveRun; }
   const cfg = driveCfg(), why = !cfg ? 'ยังไม่ได้ตั้งลิงก์และรหัสลับ' : perm.readOnly ? 'บัญชีนี้ดูได้อย่างเดียว' : !DB.settings.accounts.length ? 'ยังไม่ได้ตั้งบัญชี 2NK (อัปโหลดสลิปเองสักครั้ง ระบบจะให้เลือก)' : S.busy ? 'กำลังอ่านสลิปชุดอื่นอยู่ รอให้เสร็จก่อน' : '';
-  if (why) { if (manual) toast('ยังดึงสลิปจาก Google Drive ไม่ได้: ' + why, 6000); return Promise.resolve(); }
-  if (!manual && document.hidden && !ls.get('pc.bg', false)) return Promise.resolve(); // a hidden window works only on a computer set to run in the background
+  if (why) { if (manual) toast('ยังดึงสลิปจาก Google Drive ไม่ได้: ' + why, 6000); else if (cfg && !S.busy && bgDevice()) postBg({ n: 0, b: BUILD, hl: /Headless/i.test(navigator.userAgent || ''), err: why }); return Promise.resolve(); }
+  if (!manual && document.hidden && !bgDevice()) return Promise.resolve(); // a hidden window works only on a computer set to run in the background
   if (manual) toast('กำลังดูสลิปใหม่ใน Google Drive…', 3000);
   return (driveRun = (async () => {
     let total = 0;
@@ -630,8 +633,9 @@ function driveSync(manual = false) {
         if (!r.more) break;
       }
       S.driveNote = ''; S.driveAt = Date.now(); S.driveErr = '';
+      if (!manual && bgDevice()) postBg({ n: total, b: BUILD, hl: /Headless/i.test(navigator.userAgent || '') });
       if (manual) toast(total ? `อ่านสลิปจาก Google Drive ${total} ใบแล้ว · ใบที่ซ้ำกับรายการเดิมข้ามให้` : 'ไม่มีสลิปใหม่ใน Google Drive', 5000);
-    } catch (e) { S.driveNote = ''; S.driveErr = e.message; if (manual) toast('ดึงสลิปจาก Google Drive ไม่สำเร็จ: ' + e.message, 6000); }
+    } catch (e) { S.driveNote = ''; S.driveErr = e.message; if (!manual && bgDevice()) postBg({ n: total, b: BUILD, hl: /Headless/i.test(navigator.userAgent || ''), err: e.message }); if (manual) toast('ดึงสลิปจาก Google Drive ไม่สำเร็จ: ' + e.message, 6000); }
     finally { driveRun = null; render(); }
   })());
 }
@@ -1171,6 +1175,6 @@ async function updateNow(el) {
   if (el && el.isConnected) { el.disabled = false; el.lastChild.textContent = 'อัปเดตตอนนี้'; }
 }
 ACT['upd-check'] = el => { updateNow(el); return false; };
-setInterval(() => checkBuild(), 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(true); }); setTimeout(() => checkBuild(true), 2000);
+setInterval(() => checkBuild(bgDevice()), 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(true); }); setTimeout(() => checkBuild(true), 2000);
 window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod, anim: animMod }; // build id, visible from the console when reporting a problem
 boot().then(checkBuild).catch(fail);

@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1218a';
-import { invoiceCands } from './invoice.js?v=1218a';
-import { match, level } from './match.js?v=1218a';
-import { isClosed, beforeImport } from './slip.js?v=1218a';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1218a';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1218a';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1221a';
+import { invoiceCands } from './invoice.js?v=1221a';
+import { match, level } from './match.js?v=1221a';
+import { isClosed, beforeImport } from './slip.js?v=1221a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1221a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1221a';
 
 const now = today();
 export const S = {
@@ -69,7 +69,7 @@ function vHome() {
   const dupAlert = dupes.length || v.balance < -0.005 ? `<div class="alert">${ic('warn')}<div><b>${dupes.length ? `มี ${dupes.length} รายการที่ถูกเพิ่มในช่วงที่นำเข้าจาก Excel แล้ว รวม ${fmt(dupSum, 2)}` : 'ยอดคงเหลือติดลบ'}</b><span class="sub">${dupes.length ? 'รายจ่ายช่วงนั้นอยู่ใน Excel ครบแล้ว รายการเหล่านี้จึงน่าจะซ้ำและทำให้ยอดคงเหลือต่ำกว่าจริง' : 'น่าจะมีรายการซ้ำหรือยอดเบิกที่ยังไม่ได้ลง'} เปิดดูแล้วลบรายการที่ซ้ำ</span></div><button class="btn bad sm" data-act="frecent-go">ดูรายการ</button></div>` : '';
   const nPool = pool().length;
   const full = S.session?.role === 'viewer' ? [] : usage().filter(x => x.lv);
-  const alert = full.map(x => `<div class="alert${x.lv === 1 ? ' warn' : ''}">${ic('warn')}<div><b>พื้นที่${x.k === 'gh' ? ' GitHub' : ' Google Drive'} ${x.lv === 2 ? 'เต็มแล้ว' : 'ใกล้เต็ม'} · ${x.line}</b><span class="sub">${x.fix}</span></div><button class="btn sm" data-go="set">ดูพื้นที่</button></div>`).join('') + (S.driveNote ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b><span class="sub">อ่านเสร็จแล้วบันทึกให้เอง ไม่ต้องรอที่หน้านี้</span></div><button class="btn sm" data-go="slip">ดูความคืบหน้า</button></div>` : '') + (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอตรวจสอบ</b><span class="sub">ระบบไม่แน่ใจยอด วันที่ บัญชี หรือรายการที่ต้องแนบ จึงยังไม่ลงให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ตรวจสอบ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
+  const alert = full.map(x => `<div class="alert${x.lv === 1 ? ' warn' : ''}">${ic('warn')}<div><b>พื้นที่${x.k === 'gh' ? ' GitHub' : ' Google Drive'} ${x.lv === 2 ? 'เต็มแล้ว' : 'ใกล้เต็ม'} · ${x.line}</b><span class="sub">${x.fix}</span></div><button class="btn sm" data-go="set">ดูพื้นที่</button></div>`).join('') + (S.driveNote ? `<div class="alert">${ic('cycle')}<div><b>${esc(S.driveNote)}</b><span class="sub">อ่านเสร็จแล้วบันทึกให้เอง ไม่ต้องรอที่หน้านี้${(() => { const b = bgState(); return b?.stale && Date.now() - b.t < 7 * 864e5 ? ' · คอมเบื้องหลังไม่ได้ทำงานตั้งแต่ ' + when(b.t) : ''; })()}</span></div><button class="btn sm" data-go="slip">ดูความคืบหน้า</button></div>` : '') + (dupAlert) + (nPool ? `<div class="alert warn">${ic('slip')}<div><b>มีสลิป ${nPool} ใบรอตรวจสอบ</b><span class="sub">ระบบไม่แน่ใจยอด วันที่ บัญชี หรือรายการที่ต้องแนบ จึงยังไม่ลงให้ ไม่มีผลต่อยอดคงเหลือ</span></div><button class="btn sm" data-go="slip">ตรวจสอบ</button></div>` : '') + (nRev ? `<div class="alert">${ic('warn')}<div><b>มี ${nRev} รายการที่ต้องตรวจสอบ</b><span class="sub">ระบบติดป้ายไว้ เช่น หมวดที่ไม่แน่ใจ วันที่ผิดปกติ หรือยอดไม่ตรงกับหมายเหตุ</span></div><button class="btn bad sm" data-act="review">ตรวจสอบเลย</button></div>` : '');
   let hero = '';
   if (cur) {
     const avail = cur.open + cur.wd + cur.inc, pct = avail > 0 ? Math.min(100, cur.out / avail * 100) : 0;
@@ -117,6 +117,13 @@ const slipBtn = (t, inv = true) => { const any = inv, nv = (t.v || []).filter(x 
 // The table has its own "ใบกำกับภาษี" column: the invoice button, or a quiet + to attach one to an expense.
 const invBtn = t => { const nv = (t.v || []).filter(x => !x.g).length; return nv ? `<button class="btn sm inv" data-act="invview" data-v="${t.id}">${ic('doc')}ดูใบกำกับ${nv > 1 ? ' ' + nv : ''}</button>`
   : t.t === 'o' ? `<button class="btn sm ghost add" data-act="pick-inv" data-v="${t.id}" data-w aria-label="แนบใบกำกับภาษี" data-tip="แนบใบกำกับภาษี (รูปหรือ PDF)">${ic('plus')}</button>` : ''; };
+// The background computer's last report (data/bg.json). null = none has ever reported.
+const hm = t => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+const when = t => (new Date(t).toDateString() === new Date().toDateString() ? '' : new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ' ') + hm(t);
+export const bgState = () => { const b = sync.bg; if (!b?.t) return null; return { ...b, stale: Date.now() - b.t > 45 * 60_000 }; };
+const bgLine = () => { const b = bgState(); if (!b) return '<div class="note">ยังไม่มีคอมเครื่องไหนรายงานว่าทำงานเบื้องหลัง</div>';
+  if (b.stale) return `<div class="note" style="color:var(--warn)">คอมเบื้องหลังไม่ได้รายงานตัวตั้งแต่ ${when(b.t)} (เครื่องปิด เข้าโหมดพัก หรือตัวเบื้องหลังไม่ได้เปิด)</div>`;
+  return b.err ? `<div class="note" style="color:var(--bad)">คอมเบื้องหลังทำงานอยู่ แต่ดึงสลิปไม่สำเร็จ: ${esc(b.err)} · ${hm(b.t)}</div>` : `<div class="note" style="color:var(--ok)">คอมเบื้องหลังทำงานอยู่ · รายงานล่าสุด ${hm(b.t)}</div>`; };
 const bgOn = () => { try { return localStorage.getItem('pc.bg') === 'true'; } catch { return false; } };
 const SRC = { slip: 'เพิ่มจากสลิป', manual: 'กรอกเอง', excel: 'นำเข้าจาก Excel' };
 const addedAt = t => { const ms = t.cr || (t.src !== 'excel' ? t.u : 0); if (!ms) return ''; const d = new Date(ms); return ' · บันทึกเมื่อ ' + d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -340,7 +347,7 @@ function vSet() {
      <label>รหัสลับ (KEY ในสคริปต์)<input class="field" id="d-key" type="password" autocomplete="off" value="${esc(DB.settings.drive?.key || '')}"></label>
      ${DB.settings.drive ? `<div class="sub">${S.driveErr ? '<span style="color:var(--bad)">ครั้งล่าสุดไม่สำเร็จ: ' + esc(S.driveErr) + '</span>' : S.driveAt ? 'เครื่องนี้ดึงล่าสุด ' + new Date(S.driveAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' : 'เชื่อมต่อแล้ว'}</div>` : ''}
      <div class="row" style="justify-content:flex-end">${DB.settings.drive ? `<button class="btn" data-act="drive-now">${ic('cycle')}ดึงสลิปตอนนี้</button>` : ''}<button class="btn pri" data-act="drive-save" data-w>บันทึกและทดสอบ</button></div>
-     ${DB.settings.drive ? `<label class="row" style="flex-direction:row;flex-wrap:nowrap;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" class="ck" id="s-bg"${bgOn() ? ' checked' : ''}><span><b>ให้เครื่องนี้ทำงานเบื้องหลัง</b><span class="note" style="display:block">ดึงและอ่านสลิปจาก Google Drive ทุก 5 นาที แม้ย่อหน้าต่างไว้ เหมาะกับคอมที่เปิดแอปค้างไว้ (ตั้งแยกแต่ละเครื่อง)</span></span></label>` : ''}</div>` : ''}
+     ${DB.settings.drive ? `<label class="row" style="flex-direction:row;flex-wrap:nowrap;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" class="ck" id="s-bg"${bgOn() ? ' checked' : ''}><span><b>ให้เครื่องนี้ทำงานเบื้องหลัง</b><span class="note" style="display:block">ดึงและอ่านสลิปจาก Google Drive ทุก 5 นาที แม้ย่อหน้าต่างไว้ เหมาะกับคอมที่เปิดแอปค้างไว้ (ตั้งแยกแต่ละเครื่อง)</span></span></label>${bgLine()}` : ''}</div>` : ''}
     <div class="card form"><h2>นำเข้าและสำรองข้อมูล</h2><div class="sub">นำเข้า Excel ซ้ำได้ ระบบข้ามแถวที่เคยนำเข้าแล้ว</div>
      <div class="row"><button class="btn" data-act="import-xlsx" data-w>${ic('up')}นำเข้า Excel ย้อนหลัง</button><button class="btn" data-act="backup">${ic('dl')}ดาวน์โหลดไฟล์สำรอง</button><button class="btn" data-act="restore" data-w>${ic('up')}กู้จากไฟล์สำรอง</button></div></div>
     <div class="card form"><h2>ที่เก็บข้อมูล</h2>

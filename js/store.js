@@ -3,9 +3,9 @@
 // data repo is connected — is synced as JSON files: data/meta.json and data/tx-<year>.json.
 // Sync is per-record last-write-wins (field `u` = updated ms), deletions are tombstones (x:1), so two devices
 // editing at once never overwrite each other's new rows.
-import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1218a';
-import { GH, Conflict, RateLimit } from './github.js?v=1218a';
-import { round2, uid, nz, debounce, today } from './util.js?v=1218a';
+import { openIdb, idbGet, idbSet, idbDel, idbClear } from './idb.js?v=1221a';
+import { GH, Conflict, RateLimit } from './github.js?v=1221a';
+import { round2, uid, nz, debounce, today } from './util.js?v=1221a';
 
 export const DEFAULT_SETTINGS = {
   company: '2NK', dept: 'คลังสินค้า', requester: '', reason: 'ใช้สำหรับค่าใช้จ่ายในคลังสินค้า',
@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   opening: 0, voucherGroup: false, accounts: [], bulkCat: '', lockDate: '', u: 0, // lockDate: books reconciled up to and including this day // accounts: [{d: visible digits on the slip, n: sender name}]
 };
 export const DB = { settings: { ...DEFAULT_SETTINGS }, cats: [], tx: [], learned: {} };
-export const sync = { state: 'local', at: 0, msg: '', pending: 0, up: 0, upTotal: 0, other: null }; // up: slip pictures this device still has to send; other: {n, t, who} = another device's unsent pictures
+export const sync = { state: 'local', at: 0, msg: '', pending: 0, up: 0, upTotal: 0, other: null, bg: null }; // up: slip pictures this device still has to send; other: {n, t, who} = another device's unsent pictures
 export const perm = { readOnly: false };
 
 let conn = null, gh = null, shas = {}, dirty = new Map(), pendingSlips = [], rev = 0, cache = null;
@@ -91,6 +91,17 @@ async function postUp(n) {
   try { shas[UP] = await put(); upPosted = n; }
   catch (e) { if (e instanceof Conflict) { try { const got = await gh.getText(conn.owner, conn.repo, UP); if (got) shas[UP] = got.sha; else delete shas[UP]; shas[UP] = await put(); upPosted = n; } catch { } } } // best effort only
 }
+// A computer left running the app in the background (data/bg.json) reports in after each automatic Drive check, at
+// most every 30 minutes, so every screen can show whether it is still working and what went wrong if not.
+const BG = 'data/bg.json'; let bgPosted = 0, bgErr = '';
+export async function postBg(info) {
+  if (!gh || perm.readOnly || (Date.now() - bgPosted < 30 * 60_000 && (info.err || '') === bgErr)) return;
+  bgErr = info.err || '';
+  const body = () => JSON.stringify({ id: deviceId, who: deviceName(), t: Date.now(), ...info });
+  try { shas[BG] = await gh.putText(conn.owner, conn.repo, BG, body(), shas[BG], 'background check'); bgPosted = Date.now(); }
+  catch (e) { if (e instanceof Conflict) { try { const got = await gh.getText(conn.owner, conn.repo, BG); if (got) shas[BG] = got.sha; else delete shas[BG]; shas[BG] = await gh.putText(conn.owner, conn.repo, BG, body(), shas[BG], 'background check'); bgPosted = Date.now(); } catch { } } }
+  sync.bg = JSON.parse(body()); emit();
+}
 export const onRemoteChange = fn => remoteSubs.add(fn); // another device or tab changed the data
 
 export function pull() {
@@ -107,6 +118,7 @@ export function pull() {
           if (got) { try { const u = JSON.parse(got.text), was = sync.other; sync.other = u.id !== deviceId && u.n > 0 ? { n: u.n, total: Math.max(u.total || 0, u.n), t: u.t, who: u.who || 'อีกเครื่อง' } : null; if (u.id !== deviceId && was && !sync.other) doneSubs.forEach(fn => fn(u.who || 'อีกเครื่อง')); emit(); } catch { } }
           continue;
         }
+        if (f.name === 'bg.json') { if (shas[path] !== f.sha) { const got = await gh.getText(conn.owner, conn.repo, path); shas[path] = f.sha; if (got) { try { sync.bg = JSON.parse(got.text); emit(); } catch { } } } continue; }
         if (!/^(meta|tx-\d{4})\.json$/.test(f.name) || shas[path] === f.sha) continue;
         const got = await gh.getText(conn.owner, conn.repo, path);
         if (!got) continue;
