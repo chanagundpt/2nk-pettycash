@@ -1,23 +1,24 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1221b';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1221b';
-import { GH } from './github.js?v=1221b';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1221b';
-import { match } from './match.js?v=1221b';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1221b';
-import { parseWorkbook, applyImport } from './importer.js?v=1221b';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1221b';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1221b';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1221b';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1221b';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1221c';
+import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1221c';
+import { GH } from './github.js?v=1221c';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1221c';
+import { match } from './match.js?v=1221c';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1221c';
+import { parseWorkbook, applyImport } from './importer.js?v=1221c';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1221c';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1221c';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1221c';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1221c';
 
-import * as storeMod from './store.js?v=1221b';
-import * as viewsMod from './views.js?v=1221b';
-import * as slipMod from './slip.js?v=1221b';
+import * as storeMod from './store.js?v=1221c';
+import * as viewsMod from './views.js?v=1221c';
+import * as slipMod from './slip.js?v=1221c';
 
-import { idbGet, idbSet } from './idb.js?v=1221b';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1221b';
-import * as animMod from './anim.js?v=1221b';
+import { idbGet, idbSet } from './idb.js?v=1221c';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1221c';
+import * as animMod from './anim.js?v=1221c';
+import './picker.js?v=1221c';
 const root = $('#root'), layer = $('#layer');
 // The startup shortcut opens the app with ?bg=1, and a window-less (headless) browser is always a background computer.
 try { if (new URLSearchParams(location.search).get('bg') === '1') ls.set('pc.bg', true); } catch { }
@@ -233,7 +234,7 @@ function txModal(id, preset = {}) {
    <div class="form"><div class="pills" style="align-self:flex-start"><button data-m="type" data-v="o" aria-pressed="${st.type === 'o'}">จ่ายออก</button><button data-m="type" data-v="i" aria-pressed="${st.type === 'i'}">รับเข้า</button></div>
    <div class="two three"><label>วันที่<input class="field" type="date" id="m-date" value="${t?.d || preset.d || today()}"></label><label title="ไม่บังคับ ใช้เรียงลำดับรายการในวันเดียวกัน">เวลา (ไม่บังคับ)<input class="field" type="time" id="m-time" value="${t?.tm || ''}"></label><label>ยอดเงิน<input class="field num" id="m-amt" inputmode="decimal" placeholder="0.00" value="${t ? t.a : preset.a > 0 ? preset.a : ''}"></label></div>
    <label>หมายเหตุ<input class="field" id="m-note" placeholder="เช่น ทางด่วน=45 หรือ bg ส่งของ" value="${esc(t?.n || preset.n || '')}"></label>
-   <label>หมวด<select class="field" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c || preset.c, st.type)}</select></label><div class="note" id="m-hint"></div>
+   <label>หมวด<select class="field catsel" id="m-cat"><option value="">เลือกหมวด</option>${catOptions(t?.c || preset.c, st.type)}</select></label><div class="note" id="m-hint"></div>
    <div><div class="sub" style="margin-bottom:6px">สลิป</div><div class="thumbs" id="m-thumbs"></div></div>
    ${t ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="sub">ใบกำกับภาษี: ${(t.v || []).filter(x => !x.g).length ? (t.v || []).filter(x => !x.g).map(x => esc(x.no || 'ไม่มีเลขที่') + (x.amt ? ' (' + f2(x.amt) + ')' : '')).join(', ') : 'ยังไม่มี'}</span><span class="row" style="flex-wrap:nowrap">${(t.v || []).length ? `<button class="btn sm" data-m="invview">${ic('doc')}ดู</button>` : ''}<button class="btn sm ghost" data-m="invadd" data-w>${ic('plus')}แนบ</button></span></div>` : ''}
    ${t ? `<div class="note">${cyc && !cyc.pre ? 'อยู่ในรอบเบิกที่ ' + cyc.no + ' · ' : ''}ที่มา: ${{ excel: 'นำเข้าจาก Excel', slip: 'อัปโหลดสลิป', manual: 'กรอกเอง' }[t.src] || t.src}</div>` : ''}
@@ -818,7 +819,7 @@ function memoAskModal(slip, after) {
     <div class="form" style="flex:1"><div class="kv"><span>วันที่</span><b>${dL(slip.date)}</b><span>ยอดเงิน</span><b class="num">${f2(slip.amount || 0)}</b></div>
      <label>โน้ต (แก้ได้ถ้าระบบอ่านผิด ถ้าสลิปนี้จ่ายหลายรายการ พิมพ์ยอดแยกได้ เช่น ems 37 ตีกลับ 72)<input class="field" id="k-memo" value="${esc(slip.memo)}"></label></div></div>
    <div class="form" id="k-opts">${memoOpts(sug, slip.cat)}</div>
-   <label class="form" style="font-size:12px;color:var(--muted)">หรือเลือกหมวดอื่น<select class="field" id="k-cat"><option value="">เลือกหมวด</option>${catOptions('', slip.type)}</select></label>
+   <label class="form" style="font-size:12px;color:var(--muted)">หรือเลือกหมวดอื่น<select class="field catsel" id="k-cat"><option value="">เลือกหมวด</option>${catOptions('', slip.type)}</select></label>
    <div class="err" id="m-err"></div><div class="row"><button class="btn" data-m="skip">ข้ามใบนี้ ไม่บันทึก</button><span style="flex:1"></span><button class="btn" data-m="close">ยกเลิก</button><button class="btn pri" data-m="ok">ยืนยัน</button></div>`, {
     noFocus: true,
     onInput(el) { if (el.id === 'k-memo') $('#k-opts').innerHTML = memoOpts(match(el.value, slip.amount, slip.type), ''); },

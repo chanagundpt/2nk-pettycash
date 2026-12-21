@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1221b';
-import { invoiceCands } from './invoice.js?v=1221b';
-import { match, level } from './match.js?v=1221b';
-import { isClosed, beforeImport } from './slip.js?v=1221b';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1221b';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1221b';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1221c';
+import { invoiceCands } from './invoice.js?v=1221c';
+import { match, level } from './match.js?v=1221c';
+import { isClosed, beforeImport } from './slip.js?v=1221c';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1221c';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1221c';
 
 const now = today();
 export const S = {
@@ -156,7 +156,7 @@ function vTx() {
   return `<div class="head"><div><h1>รายการรับ-จ่าย</h1><div class="sub">ทั้งหมด ${v.list.length.toLocaleString()} รายการ · แตะรายการเพื่อแก้ไข</div></div>
    <div class="row"><button class="btn pri" data-act="manual" data-w>${ic('plus')}บันทึกรายการ</button>${all ? '' : periodBar()}</div></div>
   <div class="card"><div class="row" style="margin-bottom:12px"><input class="field" id="q" placeholder="ค้นหา หมวด โน้ต ยอด" value="${esc(f.q)}" style="flex:1 1 140px">
-   <select class="field" id="fcat" style="flex:0 1 150px"><option value="">ทุกหมวด</option>${catOptions(f.cat)}</select>
+   <select class="field catsel" id="fcat" style="flex:0 1 150px"><option value="">ทุกหมวด</option>${catOptions(f.cat)}</select>
    <select class="field" id="fsrc" style="flex:0 1 140px" aria-label="ที่มาของรายการ">${[['', 'ทุกที่มา'], ['slip', 'เพิ่มจากสลิป'], ['manual', 'กรอกเอง'], ['excel', 'นำเข้าจาก Excel']].map(o => `<option value="${o[0]}"${f.src === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
    <select class="field" id="fdoc" style="flex:0 1 175px" aria-label="เอกสารที่แนบ">${DOCS.map(o => `<option value="${o[0]}"${(f.doc || '') === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
    <div class="pills">${[['', 'ทั้งหมด'], ['i', 'รับ'], ['o', 'จ่าย']].map(o => `<button data-act="ftype" data-v="${o[0]}" aria-pressed="${f.type === o[0]}">${o[1]}</button>`).join('')}</div>
@@ -197,7 +197,7 @@ function slipRow(s) {
   return `<div class="sr ${off ? 'dup' : ''}" data-slip="${s.id}"><img src="${s.url}" alt="สลิป" data-act="zoom" data-v="${s.url}">
    <div><div class="f"><label>วันที่<input class="field" type="date" data-sf="date" value="${s.date}"></label><label>ยอดเงิน<input class="field num" inputmode="decimal" data-sf="amount" value="${s.amount > 0 ? s.amount : ''}" placeholder="0.00"></label>
     <label>บันทึกช่วยจำ<input class="field" data-sf="memo" value="${esc(s.memo)}" placeholder="โน้ตในสลิป"></label>
-    <label>หมวด${att ? ' (ใช้ของรายการเดิม)' : ''}<select class="field" data-sf="cat" ${att || off ? 'disabled' : ''}><option value="">เลือกหมวด</option>${catOptions(s.cat, s.type)}</select></label></div>
+    <label>หมวด${att ? ' (ใช้ของรายการเดิม)' : ''}<select class="field catsel" data-sf="cat" ${att || off ? 'disabled' : ''}><option value="">เลือกหมวด</option>${catOptions(s.cat, s.type)}</select></label></div>
     ${s.split || s.bulk ? `<div class="note" style="margin-top:6px">${s.split ? `<span class="chip mute">แบ่งจากสลิป ${f2(s.split.total)} (${s.split.i}/${s.split.n})</span> ` : ''}${s.bulk ? `<span class="chip mute">โอนกลุ่ม ${s.bulk.n} รายการ${s.bulk.name ? ' · ' + esc(s.bulk.name) : ''}</span>` : ''}</div>` : ''}
     ${s.problems.length ? `<div class="note" style="color:var(--warn);margin-top:6px">${esc(s.problems.join(' · '))}</div>` : ''}
     <div class="act">${slipStatus(s)}<button class="btn link sm" style="margin-left:auto;color:var(--muted)" data-act="slip-del" data-v="${s.id}">${ic('x')}เอาออก</button></div></div></div>`;
@@ -339,7 +339,7 @@ function vSet() {
     <div class="two"><label>บัญชี 2NK สำหรับคัดสลิป (เลขที่มองเห็นในสลิป)<input class="field num" id="s-acct" inputmode="numeric" placeholder="เช่น 1234" value="${esc(s.accounts[0]?.d || '')}"></label><label>ชื่อผู้โอนของบัญชีนี้ (ไม่บังคับ)<input class="field" id="s-acctname" value="${esc(s.accounts[0]?.n || '')}"></label></div>
     <div class="sub">สลิปที่โอนจากบัญชีอื่นจะถูกทิ้งตอนอัปโหลด เว้นว่างไว้ถ้าต้องการเก็บทุกใบ</div>
     <label>ล็อกยอดถึงวันที่ (ช่วงที่ยอดตรงกับบัญชีจริงแล้ว สลิปในช่วงนี้แนบได้อย่างเดียว ลงเป็นรายการใหม่ไม่ได้)<input class="field" type="date" id="s-lock" value="${esc(s.lockDate || '')}"></label>
-    <label>สลิปโอนกลุ่มที่ไม่มีโน้ต ให้จัดเข้าหมวด<select class="field" id="s-bulk"><option value="">ไม่ตั้ง (ถามทุกครั้ง)</option>${catOptions(s.bulkCat, 'o')}</select></label>
+    <label>สลิปโอนกลุ่มที่ไม่มีโน้ต ให้จัดเข้าหมวด<select class="field catsel" id="s-bulk"><option value="">ไม่ตั้ง (ถามทุกครั้ง)</option>${catOptions(s.bulkCat, 'o')}</select></label>
     <div class="row" style="justify-content:flex-end"><button class="btn pri" data-act="set-save" data-w>บันทึก</button></div></div>
    <div style="display:flex;flex-direction:column;gap:16px">
     ${admin ? `<div class="card form"><h2>รับสลิปจาก Google Drive</h2><div class="sub">มือถือส่งรูปสลิปเข้าโฟลเดอร์ “สลิป 2NK” ใน Google Drive แล้วแอปดึงมาอ่านและบันทึกเองทุกครั้งที่เปิด (และทุก 5 นาทีระหว่างเปิดค้าง) · วิธีตั้งค่าอยู่ใน README หัวข้อ “รับสลิปจาก Google Drive”${DB.settings.accounts.length ? '' : ' · <b>ต้องตั้งบัญชี 2NK ก่อน</b> (อัปโหลดสลิปเองสักครั้ง ระบบจะให้เลือก)'}</div>

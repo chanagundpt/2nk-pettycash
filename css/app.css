@@ -400,3 +400,20 @@ h1{letter-spacing:-.01em}
 #txprint figure.s{width:calc(33.3% - 6pt)}#txprint figure.v{width:100%}
 #txprint figure img{max-width:100%;border:.5pt solid #ccc}#txprint figure.s img{max-height:45vh}#txprint figure.v img{max-height:86vh}
 #txprint .miss{border:.5pt dashed #999;padding:20pt 6pt;font-size:9pt;color:#666}
+/* category picker pop-up (js/picker.js): never taller than the window, the list scrolls inside */
+select.catsel{pointer-events:none}
+.pick-ov{z-index:80}
+.modal.pick{width:min(420px,100%);height:min(540px,82dvh);max-height:none;overflow:hidden;padding:18px;gap:12px}
+.pick-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pick-h b{font-size:16px}
+.pick .pick-q{height:42px;padding-block:0;padding-inline:14px;border-radius:999px;flex:none}
+.pick-l{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px}
+.pick-rows{position:relative;z-index:1}
+.pick-hl{position:absolute;left:6px;right:6px;top:0;border-radius:999px;background:var(--surface2);opacity:0;pointer-events:none;z-index:0}
+.pick-o{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:40px;padding:0 14px;border:0;background:transparent;color:var(--text);text-align:left;border-radius:999px;font:inherit;cursor:pointer}
+.pick-o.sel{background:var(--pill-act-bg);color:var(--pill-act);font-weight:600}
+.pick-ck{color:var(--ok);font-weight:700}
+.pick-g{font-size:12px;color:var(--muted);padding:10px 14px 4px}
+.pick-none{padding:24px 14px;color:var(--muted);text-align:center}
+@media (max-width:860px){.modal.pick{height:min(560px,72dvh)}.pick .pick-q{height:44px}.pick-o{min-height:44px}}
+@media (prefers-reduced-motion:no-preference){.pick-hl{transition:transform .9s cubic-bezier(.16,1,.3,1),height .9s cubic-bezier(.16,1,.3,1),opacity .3s ease}.pick-o{transition:color .6s ease}}
