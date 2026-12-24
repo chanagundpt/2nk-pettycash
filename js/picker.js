@@ -1,8 +1,8 @@
 // Category picker: every <select class="catsel"> opens this pop-up (a search box and a scrolling list) instead of the
 // browser's own long drop-down. The <select> stays in the page and keeps its value, so the code that reads it or
 // listens for "change" works as before; the select itself ignores the pointer (CSS) and this module opens the pop-up.
-import { view } from './store.js?v=1221c';
-import { esc } from './util.js?v=1221c';
+import { view } from './store.js?v=1224a';
+import { esc } from './util.js?v=1224a';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFC').replace(/\s+/g, '');
 let open = null;

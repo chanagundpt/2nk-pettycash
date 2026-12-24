@@ -1,8 +1,8 @@
 // Slip pipeline: image -> (shrink, hash, QR ref, OCR text) -> fields -> what to do with it.
 // The reader is isolated in readSlipText() so another slip-reading engine can be plugged in later.
-import { DB, view, revision } from './store.js?v=1221c';
-import { match } from './match.js?v=1221c';
-import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1221c';
+import { DB, view, revision } from './store.js?v=1224a';
+import { match } from './match.js?v=1224a';
+import { loadScript, sha256Hex, round2, today, ymd, dayDiff, addDays, nz, MS, MF, uid } from './util.js?v=1224a';
 
 const V = 'vendor/';
 // A small pool of readers so several slips are read at the same time (2 on phones, up to 4 on computers).
@@ -48,7 +48,7 @@ let latinW = null, latinQ = Promise.resolve();
 function latinReader() {
   if (!latinW) latinW = (async () => { await loadScript(V + 'tesseract/tesseract.min.js'); const base = new URL(V + 'tesseract/', location.href).href;
     const w = await window.Tesseract.createWorker(['eng'], 1, { workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', gzip: true });
-    await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.', tessedit_pageseg_mode: '7' }); return w; })().catch(e => { latinW = null; throw e; });
+    await w.setParameters(CODE_SET); return w; })().catch(e => { latinW = null; throw e; });
   return latinW;
 }
 export async function readCode(canvas) { const run = latinQ.then(async () => { const { data } = await (await latinReader()).recognize(canvas); return data.text || ''; }); latinQ = run.catch(() => {}); return run; }
@@ -157,7 +157,7 @@ async function readHeaderAgain(canvas, h) {
 }
 // Focused look at the foot of the slip, where the memo is printed. On some slip themes it sits on a coloured band
 // that the full-page read misses, so the strip is enlarged and its contrast stretched before reading.
-export async function readMemoAgain(canvas, h, from = 0.86) {
+function memoStrip(canvas, from = 0.86) {
   const sy = Math.round(canvas.height * from), sh = canvas.height - sy, k = Math.min(3, 2600 / canvas.width), c = document.createElement('canvas'); c.width = Math.round(canvas.width * k); c.height = Math.round(sh * k);
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, sy, canvas.width, sh, 0, 0, c.width, c.height);
   const im = x.getImageData(0, 0, c.width, c.height), p = im.data, n = p.length / 4, hist = new Uint32Array(256);
@@ -165,9 +165,122 @@ export async function readMemoAgain(canvas, h, from = 0.86) {
   let lo = 0, hi = 255, acc = 0; for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= n * 0.01) { lo = t; break; } } acc = 0; for (let t = 255; t >= 0; t--) { acc += hist[t]; if (acc >= n * 0.3) { hi = t; break; } } // the background (most of the strip) goes to white
   const span = Math.max(24, hi - lo);
   for (let i = 0; i < p.length; i += 4) { const g = Math.max(0, Math.min(255, ((0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) - lo) / span * 255)); p[i] = p[i + 1] = p[i + 2] = g; }
-  x.putImageData(im, 0, 0);
-  const { data } = await h.w.recognize(c); return data.text || '';
+  x.putImageData(im, 0, 0); return c;
 }
+export async function readMemoAgain(canvas, h, from) { const { data } = await h.w.recognize(memoStrip(canvas, from)); return data.text || ''; }
+
+// ---------- the memo, word by word ----------
+// Memos mix Thai and English ("Tsuruha 1600 ค่าส่ง 90"). The Thai+English reader sometimes writes an English word in
+// Thai letters that look alike ("Tsuruha" -> "โรนหนทล"), and loses tone marks. So the memo's own line is cut out and read
+// by three readers (mixed, English only, Thai only); each printed word is then taken from the reading that saw it best.
+const CODE_SET = { tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.', tessedit_pageseg_mode: '7' };
+const oneLine = async (get, c, back) => { const w = await get(); await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' }); try { return (await w.recognize(c)).data; } finally { await w.setParameters(back); } }; // back: how the reader's other users expect to find it
+const MLABEL = /^.{0,3}(บันทึก([ชหท][่้๋]?วย?จ[ำา]?)?|ช[่้๋]?วยจ[ำา]|หมายเหตุ|memo|note|ข้อความ)[:：.\-;]*$/i;
+const am = t => t.replace(/\u0e4d([\u0e48-\u0e4b]?)\u0e32/g, '$1\u0e33').replace(/([\u0e48-\u0e4b])\u0e4d\u0e32/g, '$1\u0e33'); // sara am often comes back as two marks
+const wordsOf = data => { const out = []; for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) { const ws = (l.words || []).filter(w => w.text && w.text.trim()).map(w => ({ t: w.text.trim(), c: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 })).sort((a, b) => a.x0 - b.x0); if (ws.length) out.push(ws); } return out; };
+// The reader gives Thai back letter by letter; its line text says which letters belong together.
+const toksOf = (data, from = -1e9) => { const out = []; for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+  const ws = (l.words || []).filter(w => w.text && w.text.trim()), want = String(l.text || '').trim().split(/\s+/); let k = 0, cur = null;
+  for (const w of ws) { const t = w.text.trim(); if (!cur) out.push(cur = { t: '', c: 0, n: 0, x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 }); cur.t += t; cur.c += w.confidence * t.length; cur.n += t.length; cur.x0 = Math.min(cur.x0, w.bbox.x0); cur.x1 = Math.max(cur.x1, w.bbox.x1); cur.y0 = Math.min(cur.y0, w.bbox.y0); cur.y1 = Math.max(cur.y1, w.bbox.y1); if (cur.t.length >= (want[k] || '').length) { cur = null; k++; } }
+} return out.map(w => ({ ...w, c: w.c / w.n })).filter(w => (w.x0 + w.x1) / 2 > from); };
+const skel = t => t.replace(/\u0e33/g, 'า').replace(/[ัิ-ฺ็-๎]/g, ''), nMarks = t => t.replace(/\u0e33/g, 'ําา').length; // Thai without its small marks, the part that is read reliably
+// Small marks the readers lose again and again in words that have only one sensible spelling.
+const WATER = 'มัน|ยา|ดื่ม|แข็ง|เปล่า|ปลา|ตาล|หวาน|หอม|ผึ้ง|ส้ม';
+export const tidyThai = m => am(m || '').replace(/ต[ิีึื]กลับ/g, 'ตีกลับ').replace(/(^|\s)(ข้าว)?(?:นำ|น้า|นํ้า|นา)(?=\s*(?:อฟ|ออฟฟิศ))/g, '$1$2น้ำ').replace(/ค่า(?:นำ|น้า)(?=\s|$)/g, 'ค่าน้ำ').replace(/(^|\s|ขนม|ข้าว|น้ำ|นำ|ให้)(?:พี|พื่)(?!ช|ระ)(?=[ก-ฮเแโไ][ก-๙]{2})/g, '$1พี่').replace(/(^|\s)นำพี่/g, '$1น้ำพี่').replace(/(^|\s)(ข้าว)?นำ(?=\s|$)/g, '$1$2น้ำ').replace(new RegExp('(^|\\s|ค่า|ข้าว)(?:นำ|น้า)(?=' + WATER + ')', 'g'), '$1น้ำ').replace(/รถต[ู้]*(?=\s|\d|$)/g, 'รถตู้');
+// The full-page reading of the same memo is one more witness for the small marks: same letters, more marks -> take it.
+export function mergeMarks(memo, other) {
+  const a = (memo || '').split(' '), b = am(other || '').split(' '); if (a.length !== b.length) return memo;
+  return a.map((t, i) => /[ก-๙]/.test(t) && skel(t) === skel(b[i]) && nMarks(b[i]) > nMarks(t) ? b[i] : t).join(' ');
+}
+export async function readMemoFused(canvas, h, from) {
+  const c = memoStrip(canvas, from), { data } = await h.w.recognize(c), text = data.text || '', res = { text, memo: '', dbg: null };
+  // the label's line, and where on it the memo starts
+  let line = null, x0 = 0;
+  const all = wordsOf(data);
+  for (const ws of all) {
+    let acc = '', end = -1; // the longest run of words that is nothing but the label ("บันทึก" "ช่วยจำ" ":")
+    for (let i = 0; i < ws.length && i < 24; i++) { acc = am(acc + ws[i].t); if (MLABEL.test(acc)) end = i; }
+    if (end >= 0) { line = ws; x0 = end + 1 < ws.length ? (ws[end].x1 + ws[end + 1].x0) / 2 : ws[end].x1; break; }
+  }
+  if (!line) return res;
+  // a long memo runs on to the next line, which starts under the label; a group transfer lists its recipients there instead
+  const hOf = ws => { const a = ws.map(w => w.y1 - w.y0).sort((p, q) => p - q); return a[a.length >> 1] || 40; }, parts = [[line, x0]]; let prev = line;
+  for (const ws of all.slice(all.indexOf(line) + 1)) {
+    const t = am(ws.map(w => w.t).join('')), y = Math.min(...ws.map(w => w.y0)), py = Math.max(...prev.map(w => w.y1));
+    if (parts.length > 2 || y - py > hOf(line) * 1.3 || Math.abs(ws[0].x0 - line[0].x0) > hOf(line) * 1.2 || /[xX×]{2,}|บาท|^(นาย|นาง|น\.?ส|บริษัท|บจก|หจก|ธ\.)|สแกน|ตรวจสอบ|สลิป/.test(t) || t.length < 2) break;
+    parts.push([ws, ws[0].x0 - 4]); prev = ws;
+  }
+  const flat = am(text.replace(/\s+/g, ' ')), got = [], dbg = [];
+  for (const [ws, from] of parts) { const m = await fuseLine(c, data, ws, from, flat, dbg); if (m) got.push(m); }
+  res.memo = tidyThai(fixLookalikes(got.join(' '))); res.dbg = dbg; return res;
+}
+async function fuseLine(c, data, line, x0, flat, dbg) {
+  const hs = line.map(w => w.y1 - w.y0).sort((a, b) => a - b), hh = hs[hs.length >> 1] || 40, ys = line.filter(w => w.x0 >= x0 - 2);
+  const yy = ys.length ? ys : line, top = Math.max(0, Math.min(...yy.map(w => w.y0)) - hh * 0.45), bot = Math.min(c.height, Math.max(...yy.map(w => w.y1)) + hh * 0.4), W = c.width - x0;
+  if (W < 20 || bot - top < 8) return '';
+  const pad = Math.round(hh * 0.5), cut = document.createElement('canvas'); cut.width = Math.round(W + pad * 2); cut.height = Math.round(bot - top + pad); const g = cut.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cut.width, cut.height); g.drawImage(c, x0, top, W, bot - top, pad, pad / 2, W, bot - top);
+  // printed words: runs of ink separated by a gap (letters of one word are closer together than words are)
+  const px = g.getImageData(0, 0, cut.width, cut.height).data, col = new Uint16Array(cut.width);
+  for (let y = 0; y < cut.height; y++) for (let x = 0; x < cut.width; x++) if (px[(y * cut.width + x) * 4] < 140) col[x]++;
+  const chunks = []; let a = -1, last = -1; const gap = hh * 0.3;
+  for (let x = 0; x < cut.width; x++) if (col[x]) { if (a < 0) a = x; else if (x - last > gap) { chunks.push([a, last]); a = x; } last = x; }
+  if (a >= 0) chunks.push([a, last]);
+  if (!chunks.length || chunks.length > 24) return '';
+  const mix = line.filter(w => w.x0 >= x0 - 2).map(w => ({ ...w, x0: w.x0 - x0 + pad, x1: w.x1 - x0 + pad }));
+  const look = (q, get, back) => { const run = q.then(() => oneLine(get, cut, back)); return [run.catch(() => null), run.catch(() => { })]; };
+  const [e, eq] = look(latinQ, latinReader, CODE_SET), [th, tq] = look(thaiQ, thaiReader, { tessedit_pageseg_mode: '3' }); latinQ = eq; thaiQ = tq;
+  const [eng, tha] = await Promise.all([e, th]);
+  const over = (w, [l, r]) => Math.min(w.x1, r) - Math.max(w.x0, l), W3 = [toksOf(data, x0).map(w => ({ ...w, x0: w.x0 - x0 + pad, x1: w.x1 - x0 + pad, y: w.y0 })).filter(w => w.y < bot && w.y1 > top), eng ? toksOf(eng) : [], tha ? toksOf(tha) : []];
+  const spans = w => chunks.map((k, i) => over(w, k) > (k[1] - k[0]) * 0.6 ? i : -1).filter(i => i >= 0);
+  for (let i = chunks.length - 2; i >= 0; i--) if (W3.filter(ws => ws.some(w => over(w, chunks[i]) > (chunks[i][1] - chunks[i][0]) * 0.6 && over(w, chunks[i + 1]) > (chunks[i + 1][1] - chunks[i + 1][0]) * 0.6)).length >= 2) chunks.splice(i, 2, [chunks[i][0], chunks[i + 1][1]]); // two readers saw one word there
+  const read = ws => { // every word goes to the piece it covers most; a word that runs over two pieces is not used
+    const by = chunks.map(() => []); for (const w of ws) { if (spans(w).length > 1) continue; let b = -1, bo = -1e9; chunks.forEach((k, i) => { const o = over(w, k); if (o > bo) { bo = o; b = i; } }); if (b >= 0) by[b].push(w); }
+    return by.map(l => ({ t: am(l.map(w => w.t).join('')), c: l.length ? l.reduce((s, w) => s + w.c * (w.x1 - w.x0 + 1), 0) / l.reduce((s, w) => s + w.x1 - w.x0 + 1, 0) : 0 }));
+  };
+  const R = W3.map(read), V = memoVocab();
+  const out = [];
+  chunks.forEach((_, i) => {
+    const cand = R.map((r, k) => r[i] && r[i].t ? { k, c: r[i].c, ...wordScore(r[i].t, r[i].c, V) } : null).filter(Boolean); if (!cand.length) return;
+    const base = cand.map(x => x.t.toLowerCase());
+    cand.forEach((x, a) => cand.forEach((y, b) => { if (a === b) return; if (base[a] === base[b]) x.s += x.k + y.k === 1 && /[A-Za-z]/.test(x.t) && !x.hit && Math.min(x.c, y.c) < 85 ? 4 : 12; else if (/[ก-๙]/.test(x.t) && skel(x.t) === skel(y.t) && nMarks(x.t) > nMarks(y.t)) x.s += 14; })); // readers agree (mixed and English are close relatives); small marks get lost, not invented
+    cand.sort((p, q) => q.s - p.s || p.k - q.k); dbg.push(cand.map(x => 'MET'[x.k] + ':' + x.t + '=' + Math.round(x.s)).join(' ')); out.push(cand[0]);
+  });
+  const thaiEnd = /[ก-๙]$/, thaiStart = /^[ก-๙]/; // Thai pieces are one word unless the full reading has a space there
+  return out.reduce((m, x, i) => m + (i && !(thaiEnd.test(m) && thaiStart.test(x.t) && !flat.includes(out[i - 1].t + ' ' + x.t) && flat.includes(out[i - 1].t + x.t)) ? ' ' : '') + x.t, '').replace(/\s+([.,)])/g, '$1').trim();
+}
+// How believable one reading of one printed word is: the reader's own confidence, adjusted by what the word looks like
+// and by whether it is a word this company has written before (category names, their keywords, the notes in the books).
+function wordScore(t, c, V) {
+  let s = c || 0; t = t.replace(/^[|_~`'"“”‘’\]\[{}<>*^]+|[|_~`'"“”‘’\]\[{}<>*^]+$/g, '') || t;
+  const lat = /[A-Za-z]/.test(t), thai = /[ก-๙]/.test(t), bare = t.replace(/[.,:;()\-\/&+=]/g, '');
+  if (!bare) return { t, s: s - 40 };
+  if (lat && thai) s -= 30;
+  if (/[|!@#$^*_~`\\{}<>\[\]?]/.test(t)) s -= 25;
+  if (thai) { if (/^[ะัาำิีึืฺุู็-๎]/.test(t) || /[่-๋]{2}|[ิีึืุู]{2}|[ัิีึืุู][ัิีึืุู]|[เแโใไ]$|[เแโใไ][^ก-ฮ]/.test(t)) s -= 30; if (/[ก-๙]ใก(?!ล)/.test(t)) s -= 30; }
+  if (lat && !thai) { if (/[a-z][A-Z]/.test(bare.replace(/^(Mc|Mac|By)/, '')) && !V.has(bare.toLowerCase())) s -= 15; if (bare.length >= 3 && !/[aeiouyAEIOUY0-9]/.test(bare) && bare !== bare.toUpperCase()) s -= 15; }
+  if (thai && /[ก-ฮ]{5}/.test(t) && !/^(ถนน|ขนม|ตลก)/.test(t)) s -= 20; // no vowel for that long: usually an English word in Thai clothes
+  const k = bare.toLowerCase(), hit = V.get(k);
+  if (hit) return { t, s: lat && !thai && k.length >= 5 ? Math.max(s + 40, 130) : s + 40, hit: 1 }; // a long English name we know cannot come out of Thai print by chance
+  if (thai && !lat) { const w = V.thai(skel(bare)); if (w) return { t: t.replace(bare, w), s: s + 38, hit: 3 }; } // same letters, one small mark off
+  if (lat && !thai && k.length >= 4 && c < 80) { // only a word the reader itself doubted
+    const near = V.near(k); if (near) return { t: t.replace(bare, near), s: k.length >= 6 ? Math.max(s + 25, 118) : s + 25, hit: 2 }; }
+  if (thai && V.starts(bare)) s += 8;
+  return { t, s };
+}
+let vRev = -1, vocab = null;
+export function memoVocab() {
+  if (vRev === revision() && vocab) return vocab;
+  const m = new Map(), n = new Map(), th = new Map(), put = (w, sure) => { w = w.replace(/^[.,:;()\-\/&+=]+|[.,:;()\-\/&+=]+$/g, ''); if (w.length < (/[A-Za-z]/.test(w) ? 3 : 2) || /\d/.test(w)) return; w = am(w); const k = w.toLowerCase(); if (sure) { if (/^[ก-๙]+$/.test(w)) { const q = skel(w), o = th.get(q) || th.set(q, new Map()).get(q); o.set(w, (o.get(w) || 0) + 1); } if (!m.has(k)) m.set(k, w); } else if (/^[A-Za-z]/.test(w)) n.set(k, (n.get(k) || []).concat(w)); };
+  const split = s => String(s || '').split(/[\s,/=+]+/);
+  for (const c of DB.cats) if (!c.x) { split(c.name).forEach(w => put(w, true)); (c.kw || []).forEach(k => split(k).forEach(w => put(w, true))); }
+  for (const t of view().list) { const own = t.src === 'slip' && (t.s || []).some(x => (x.m || '').includes(t.n || '~')); if (t.n) split(t.n).forEach(w => put(w, !own)); } // a note equal to its slip's memo is the reader's own work: it counts only in English and seen twice (a misreading into Thai repeats itself)
+  for (const [k, ws] of n) if (!m.has(k) && ws.length >= 2) m.set(k, ws[0]);
+  const lat = [...m.keys()].filter(k => /^[a-z&'-]+$/.test(k) && k.length >= 4);
+  const near = k => { let best = null, bd = 9; for (const w of lat) { const max = w.length >= 7 ? 2 : 1; if (Math.abs(w.length - k.length) > max) continue; const d = lev(w, k, max); if (d <= max && d < bd) { bd = d; best = w; } } return best ? m.get(best) : ''; };
+  vRev = revision(); return (vocab = { has: k => m.has(k), get: k => m.get(k), near, starts: w => { for (let n = Math.min(w.length - 1, 12); n >= 3; n--) if (m.has(w.slice(0, n))) return true; return false; }, thai: q => { const o = th.get(q); if (!o || q.length < 3) return ''; const l = [...o].sort((a, b) => b[1] - a[1]); return l.length === 1 || l[0][1] >= l[1][1] * 4 ? l[0][0] : ''; } });
+}
+function lev(a, b, max) { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const q = [i]; let lo = i; for (let j = 1; j <= b.length; j++) { q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); lo = Math.min(lo, q[j]); } if (lo > max) return 9; p = q; } return p[b.length]; }
 export async function withReader(fn) { const h = await acquire(); try { return await fn(h); } finally { release(h); } } // for tools and tests
 const fixYear = y => { y = +y; if (y < 100) { y += 2500; } return y > 2400 ? y - 543 : y < 1970 ? y + 2000 : y; };
 export function parseSlipText(text) {
@@ -309,10 +422,14 @@ export async function processFile(file, onProgress, accounts = []) {
     // Memo, second opinion: the foot of the slip read on its own (enlarged, contrast stretched). The better of the two
     // readings is kept: the one whose amounts add up to the slip, then the one whose words are recognised.
     if (!slip.readFailed && !(slip.bulk && slip.memo)) {
-      try { const m2 = parseSlipText(await readMemoAgain(canvas, h)).memo; slip.memo1 = slip.memo; slip.memo2 = m2; slip.memo = betterMemo(slip.memo, m2, slip.amount, slip.type); } catch { }
+      let fused = '';
+      try { const f = await readMemoFused(canvas, h), m2 = parseSlipText(f.text).memo; fused = f.memo; slip.memoDbg = f.dbg; slip.memo1 = slip.memo; slip.memo2 = m2; slip.memoF = fused;
+        slip.memo = betterMemo(slip.memo, m2, slip.amount, slip.type);
+        if (fused && (addsUp(fused, slip.amount) || !addsUp(slip.memo, slip.amount))) slip.memo = fused;
+        slip.memo = tidyThai(mergeMarks(mergeMarks(slip.memo, slip.memo1), m2)); } catch { }
       // Third look, Thai only, when the memo still names nothing we know. Its reading is taken only if it names a category confidently.
       const sure = m => !!m && (!!DB.learned[nz(m)] || (match(m, 0, slip.type)[0]?.s || 0) >= 0.8);
-      if (!sure(slip.memo)) {
+      if (!fused && !sure(slip.memo)) {
         try { const m3 = fixLookalikes(parseSlipText(await readMemoThai(canvas)).memo); slip.memo3 = m3;
           if (m3 && m3 !== slip.memo && sure(m3) && !memoParts(slip.memo).parts) slip.memo = m3; } catch { }
       }
@@ -485,6 +602,7 @@ export function accountStatus(slip, accounts) {
   if (F.length && F.every(x => x === F[0]) && (F[0] === a1[0] || F.length === 2 || a2.length >= 2 || a3.length >= 2)) return 'other';
   return 'unsure';
 }
+const addsUp = (m, amount) => { const { parts } = memoParts(m || ''); return !!parts && parts.length > 1 && parts.every(p => p.amt != null) && Math.abs(parts.reduce((s, p) => s + p.amt, 0) - amount) < 0.005; };
 // Two readings of the same memo: which one to believe.
 export function betterMemo(a, b, amount, type = 'o') {
   a = (a || '').trim(); b = (b || '').trim(); if (!a || !b || a === b) return b || a;

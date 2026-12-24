@@ -1,10 +1,10 @@
 // All screens. Pure functions returning HTML strings from the store's derived view + UI state S.
-import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1221c';
-import { invoiceCands } from './invoice.js?v=1221c';
-import { match, level } from './match.js?v=1221c';
-import { isClosed, beforeImport } from './slip.js?v=1221c';
-import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1221c';
-import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1221c';
+import { DB, view, aggregate, reviewCount, catName, sync, isRemote, isEmpty, pool, revision, invPool } from './store.js?v=1224a';
+import { invoiceCands } from './invoice.js?v=1224a';
+import { match, level } from './match.js?v=1224a';
+import { isClosed, beforeImport } from './slip.js?v=1224a';
+import { voucherModel, buildPages, voucherNo } from './voucher.js?v=1224a';
+import { BUILD, buildWhen, esc, fmt, f2, MS, MF, dS, dDM, dL, dFull, today, be, nz, ym } from './util.js?v=1224a';
 
 const now = today();
 export const S = {

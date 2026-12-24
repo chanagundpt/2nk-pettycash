@@ -2,11 +2,11 @@
 // Signals, strongest first: (1) corrections the user made before, (2) category names and their keywords,
 // (3) generic synonyms (Thai/English spellings), (4) labels learned from past notes ("The Mall=1700"),
 // (5) how often this exact amount went to a category. Fuzzy matching tolerates typos.
-import { DB, view, revision } from './store.js?v=1221c';
-import { nz, fmt } from './util.js?v=1221c';
+import { DB, view, revision } from './store.js?v=1224a';
+import { nz, fmt } from './util.js?v=1224a';
 
 // OCR often drops Thai tone marks and confuses similar vowels, so matching ignores both (น้ำดื่ม = นำดืม, ตีกลับ = ติกลับ)
-const mz = s => nz(s).replace(/[\u0e47-\u0e4e]/g, '').replace(/[\u0e35\u0e36\u0e37]/g, '\u0e34').replace(/\u0e39/g, '\u0e38').replace(/\u0e33/g, '\u0e32'); // also vowel pairs OCR mixes up (ี/ิ, ื/ึ, ู/ุ, ำ/า: น้ำ = น้า)
+const mz = s => nz(s).replace(/[\u0e47-\u0e4e]/g, '').replace(/[\u0e35\u0e36\u0e37]/g, '\u0e34').replace(/\u0e39/g, '\u0e38').replace(/\u0e33/g, '\u0e32').replace(/\u0e43/g, '\u0e42'); // also vowel pairs OCR mixes up (ี/ิ, ื/ึ, ู/ุ, ำ/า: น้ำ = น้า, ใ/โ)
 
 // Spelling variants that mean the same thing. If a category name or keyword contains one, the others match too.
 const SYN = [
@@ -56,6 +56,8 @@ function build() {
 }
 
 // -> [{c, s (0..1), why}] best first, max 3. type: 'o' (expense) | 'i' (income)
+let lnRev = -1, ln = null;
+function learnedAs(key) { if (lnRev !== revision()) { lnRev = revision(); ln = new Map(); for (const [k, v] of Object.entries(DB.learned)) { const m = mz(k), o = ln.get(m); if (!o || (v.u || 0) > (o.u || 0)) ln.set(m, v); } } return ln.get(key); }
 let memoRev = -1; const memoCache = new Map();
 export function match(memo, amount, type = 'o') {
   if (memoRev !== revision()) { memoRev = revision(); memoCache.clear(); }
@@ -67,7 +69,7 @@ function matchNow(memo, amount, type) {
   const { alias, amt, catType } = build(); const raw = String(memo || '').toLowerCase(), t = mz(memo);
   const ok = c => type === 'o' ? catType.get(c) === 'out' : catType.get(c) !== 'out';
   const sc = {}, why = {};
-  const learned = t && DB.learned[nz(memo)];
+  const learned = t && (DB.learned[nz(memo)] || learnedAs(t)); // also when an older reading of the same note had a mark wrong
   if (learned && catType.has(learned.c) && ok(learned.c)) { sc[learned.c] = 1; why[learned.c] = 'คุณเคยเลือกหมวดนี้ให้โน้ตนี้'; }
   if (t) for (const a of alias) {
     if (!ok(a.c)) continue; let s = 0, exact = false;
