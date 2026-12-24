@@ -1,8 +1,8 @@
 // Login with username + password.
 // Each user entry holds the connection details (GitHub token, repo names) encrypted with that user's password,
 // so the public auth.json never contains a readable token. Wrong password = decryption fails = no access.
-import { encryptJSON, decryptJSON, ls } from './util.js?v=1224a';
-import { GH } from './github.js?v=1224a';
+import { encryptJSON, decryptJSON, ls } from './util.js?v=1224b';
+import { GH } from './github.js?v=1224b';
 
 const K_AUTH = 'pc.auth', K_SESS = 'pc.session';
 export const normUser = u => String(u || '').trim().toLowerCase();
@@ -28,6 +28,16 @@ export function getSession() {
 function setSession(sess, remember) {
   const raw = JSON.stringify({ ...sess, exp: remember ? Date.now() + 30 * 864e5 : 0 });
   try { sessionStorage.setItem(K_SESS, raw); if (remember) localStorage.setItem(K_SESS, raw); else localStorage.removeItem(K_SESS); } catch { }
+}
+// The computer that works in the background: every use starts the 30 days again, so it only has to log in again
+// after being off for 30 days. Not for someone taken off the user list, and never for a login that was not remembered.
+export async function keepSession() {
+  let cfg; try { const r = await fetch('./auth.json', { cache: 'no-store' }); if (!r.ok) return false; cfg = await r.json(); } catch { return false; }
+  try {
+    const s = JSON.parse(localStorage.getItem(K_SESS) || 'null');
+    if (!s || !s.exp || s.exp < Date.now() || s.exp > Date.now() + 29 * 864e5 || !(cfg.users || []).some(u => u.u === s.u)) return false;
+    const { exp, ...sess } = s; setSession(sess, true); return true;
+  } catch { return false; }
 }
 export function logout() { try { sessionStorage.removeItem(K_SESS); localStorage.removeItem(K_SESS); } catch { } }
 

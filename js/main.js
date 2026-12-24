@@ -1,24 +1,24 @@
 // Boot, login gate, event wiring, dialogs.
-import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1224a';
-import { loadAuth, getSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1224a';
-import { GH } from './github.js?v=1224a';
-import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1224a';
-import { match } from './match.js?v=1224a';
-import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1224a';
-import { parseWorkbook, applyImport } from './importer.js?v=1224a';
-import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1224a';
-import { printTx, xlsxTx, PAPERS } from './txout.js?v=1224a';
-import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1224a';
-import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1224a';
+import { BUILD, $, $$, debounce, esc, fmt, f2, dS, dL, today, ym, parseAmount, ls, download, round2, dayDiff, MF, be } from './util.js?v=1224b';
+import { loadAuth, getSession, keepSession, login, logout, makeUser, saveAuth, connOf, guessPages, passwordProblem, normUser } from './auth.js?v=1224b';
+import { GH } from './github.js?v=1224b';
+import { DB, view, initStore, onChange, perm, sync, putTx, delTx, putCat, setSettings, learn, addSlipBlob, slipUrl, pull, flush, exportBackup, importBackup, catName, isRemote, postBg, pool, addPool, setPool, invPool, addInvPool } from './store.js?v=1224b';
+import { match } from './match.js?v=1224b';
+import { processFile, quickSlip, findDuplicate, findSlip, decideAll, decideFor, relOf, categorize, accountStatus, splitSlip, readerCount, isClosed } from './slip.js?v=1224b';
+import { parseWorkbook, applyImport } from './importer.js?v=1224b';
+import { readInvoice, decideInvoice, invoiceCands, findInvoice, isPdf, looksInvoice, pdfSlip, pdfImage } from './invoice.js?v=1224b';
+import { printTx, xlsxTx, PAPERS } from './txout.js?v=1224b';
+import { exportPdf, exportXlsx, printVoucher } from './voucher.js?v=1224b';
+import { S, ic, txRows, renderApp, catOptions, tryRes, currentVoucher, confCell, voucherPop, slipState, usage } from './views.js?v=1224b';
 
-import * as storeMod from './store.js?v=1224a';
-import * as viewsMod from './views.js?v=1224a';
-import * as slipMod from './slip.js?v=1224a';
+import * as storeMod from './store.js?v=1224b';
+import * as viewsMod from './views.js?v=1224b';
+import * as slipMod from './slip.js?v=1224b';
 
-import { idbGet, idbSet } from './idb.js?v=1224a';
-import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1224a';
-import * as animMod from './anim.js?v=1224a';
-import {} from './picker.js?v=1224a'; // written with "from" so tools/stamp.py updates it
+import { idbGet, idbSet } from './idb.js?v=1224b';
+import { requestAnim, afterRender, animating, animEndsIn, easeTheme, watchPills } from './anim.js?v=1224b';
+import * as animMod from './anim.js?v=1224b';
+import {} from './picker.js?v=1224b'; // written with "from" so tools/stamp.py updates it
 const root = $('#root'), layer = $('#layer');
 // The startup shortcut opens the app with ?bg=1, and a window-less (headless) browser is always a background computer.
 try { if (new URLSearchParams(location.search).get('bg') === '1') ls.set('pc.bg', true); } catch { }
@@ -155,7 +155,7 @@ function loginScreen(msg = '') {
   gate(`<div class="row"><div class="logo">2NK</div><div><h1 style="font-size:20px">2NK เงินสดย่อย</h1><div class="sub">เข้าสู่ระบบเพื่อใช้งาน</div></div></div>
    <label>ชื่อผู้ใช้<input class="field" id="g-user" autocomplete="username" autocapitalize="none" required></label>
    <label>รหัสผ่าน<input class="field" id="g-pass" type="password" autocomplete="current-password" required></label>
-   <label class="row" style="flex-direction:row;gap:8px;font-size:13px"><input type="checkbox" id="g-rem"> จำการเข้าสู่ระบบในเครื่องนี้ 30 วัน</label>
+   <label class="row" style="flex-direction:row;gap:8px;font-size:13px"><input type="checkbox" id="g-rem"${bgDevice() ? ' checked' : ''}> จำการเข้าสู่ระบบในเครื่องนี้ ${bgDevice() ? '(เครื่องเบื้องหลัง: ต่ออายุเอง)' : '30 วัน'}</label>
    <div class="err" id="g-err">${esc(msg)}</div><button class="btn pri" id="g-go">เข้าสู่ระบบ</button>`);
   $('#gate').onsubmit = async e => {
     e.preventDefault(); const b = $('#g-go'); b.disabled = true; b.textContent = 'กำลังตรวจสอบ…';
@@ -1177,6 +1177,7 @@ async function updateNow(el) {
   if (el && el.isConnected) { el.disabled = false; el.lastChild.textContent = 'อัปเดตตอนนี้'; }
 }
 ACT['upd-check'] = el => { updateNow(el); return false; };
+const keepBg = () => { if (bgDevice()) keepSession(); }; keepBg(); setInterval(keepBg, 6 * 3600e3);
 setInterval(() => checkBuild(bgDevice()), 5 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(true); }); setTimeout(() => checkBuild(true), 2000);
 window.__pc = { BUILD, store: storeMod, views: viewsMod, slip: slipMod, anim: animMod }; // build id, visible from the console when reporting a problem
 boot().then(checkBuild).catch(fail);
